@@ -42,10 +42,21 @@ Controls.Pane {
                 width: parent.width
                 Repeater {
                     model: backend.companies
-                    delegate: Entry {
+                    delegate: ColumnLayout {
+                        id: companyNode
                         required property var modelData
-                        text: modelData.titulo
-                        target: modelData.id
+                        Layout.fillWidth: true
+                        spacing: 0
+                        Entry { text: companyNode.modelData.titulo; target: companyNode.modelData.id }
+                        Repeater {
+                            model: sidebar.app.projectsOf(companyNode.modelData.id)
+                            delegate: Entry {
+                                required property var modelData
+                                Layout.leftMargin: Kirigami.Units.largeSpacing * 2
+                                text: modelData.titulo
+                                target: modelData.id
+                            }
+                        }
                     }
                 }
                 Controls.Label {

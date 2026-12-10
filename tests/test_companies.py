@@ -68,10 +68,37 @@ class CompaniesTest(unittest.TestCase):
             idea["id"], "Ideia", "novo", "avaliando", idea["hash"], ""))
         self.assertEqual(self.backend.ideas[0]["empresa"], "")
 
+    def project(self, company_id: str, name: str = "Site", source: str = "",
+                project_id: str = "", digest: str = "") -> str:
+        return self.backend.saveProject(
+            project_id, name, company_id, "planejamento", "texto\n", digest, source)
+
+    def test_promote_keeps_idea_untouched_and_only_once(self) -> None:
+        company_id = self.company()
+        self.assertTrue(self.backend.createIdea("Ideia", "texto"))
+        idea = self.backend.ideas[0]
+        project_id = self.project(company_id, "Ideia", idea["id"])
+        self.assertTrue(project_id)
+        self.assertEqual(self.backend.ideas[0]["hash"], idea["hash"])
+        self.assertEqual(self.backend.projects[0]["ideia_origem"], idea["id"])
+        self.assertEqual(self.project(company_id, "Outro", idea["id"]), "")
+        item = self.backend.projects[0]
+        self.assertTrue(self.project(company_id, "Renomeado", project_id=project_id,
+                                     digest=item["hash"]))
+        self.assertEqual(self.backend.projects[0]["ideia_origem"], idea["id"])
+
+    def test_project_names_are_unique_per_company_only(self) -> None:
+        first, second = self.company("Acme"), self.company("Beta")
+        self.assertTrue(self.project(first))
+        self.assertTrue(self.project(second))
+        self.assertEqual(self.project(first, "SITE"), "")
+        self.assertEqual(self.project("inexistente"), "")
+        self.assertEqual(len(self.backend.projects), 2)
+
     def test_screen_loads_without_qml_errors(self) -> None:
         # Em outro processo: a tela exige QGuiApplication, e os demais testes já
         # podem ter criado um QCoreApplication neste.
-        self.company()
+        self.project(self.company())
         self.backend.close()
         self.backend._lock.unlock()
         script = (

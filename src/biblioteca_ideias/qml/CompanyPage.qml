@@ -8,6 +8,7 @@ Controls.ScrollView {
     required property var app
     readonly property var company: app.currentCompany
     signal editRequested()
+    signal newProject()
     contentWidth: availableWidth
     clip: true
 
@@ -34,6 +35,26 @@ Controls.ScrollView {
             readOnly: true
             selectByMouse: true
             color: Kirigami.Theme.textColor
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Kirigami.Heading { level: 2; text: "Projetos"; Layout.fillWidth: true }
+            Controls.Button { text: "Novo projeto"; onClicked: page.newProject() }
+        }
+        Controls.Label {
+            visible: page.company !== null && page.app.projectsOf(page.company.id).length === 0
+            text: "Nenhum projeto ainda."
+            opacity: 0.7
+        }
+        Repeater {
+            model: page.company ? page.app.projectsOf(page.company.id) : []
+            delegate: Controls.ItemDelegate {
+                required property var modelData
+                Layout.fillWidth: true
+                text: modelData.titulo + "  —  " + page.app.projectStateTitle(modelData.estado)
+                onClicked: page.app.page = modelData.id
+            }
         }
 
         RowLayout {

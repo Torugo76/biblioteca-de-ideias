@@ -37,6 +37,28 @@ COMPANY_STATES: tuple[tuple[str, str], ...] = (
     ("pausada", "Pausada"),
     ("encerrada", "Encerrada"),
 )
+PROJECT_STATES: tuple[tuple[str, str], ...] = (
+    ("planejamento", "Planejamento"),
+    ("em-andamento", "Em andamento"),
+    ("pausado", "Pausado"),
+    ("concluido", "Concluído"),
+    ("cancelado", "Cancelado"),
+)
+PROJECT_BODY = """## Objetivo
+
+
+## Escopo
+
+
+## Fora do escopo
+
+
+## Critérios de aceite
+
+
+## Decisões
+
+"""
 COMPANY_BODY = """## O que é
 
 
@@ -167,6 +189,7 @@ class Idea:
             "arquivo": self.path.name,
             "empresa": str(self.extra.get("empresa") or ""),
             "estado": str(self.extra.get("estado") or ""),
+            "ideia_origem": str(self.extra.get("ideia_origem") or ""),
         }
 
 
@@ -206,7 +229,8 @@ def namespace(folder: str) -> str:
 
 def record_filename(folder: str, title: str, record_id: str) -> str:
     name = title_filename(title)
-    if folder == "tarefas":  # títulos de tarefa se repetem entre projetos
+    # Tarefas e projetos repetem títulos entre empresas diferentes.
+    if folder in ("tarefas", "projetos"):
         return f"{name[:-3]}--{record_id.replace('-', '')[:6]}.md"
     return name
 

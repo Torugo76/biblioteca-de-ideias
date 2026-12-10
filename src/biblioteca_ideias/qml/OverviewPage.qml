@@ -39,11 +39,23 @@ Controls.ScrollView {
                         }
                         Controls.Label {
                             text: page.app.stateTitle(modelData.estado)
+                                  + " · " + page.app.projectsOf(modelData.id).length + " projeto(s)"
                                   + " · " + page.app.ideasOf(modelData.id).length + " ideia(s)"
                             opacity: 0.8
                         }
                     }
                 }
+            }
+        }
+
+        // Projetos cuja empresa foi removida da pasta continuam alcançáveis.
+        Repeater {
+            model: backend.projects.filter(function(p) { return page.app.companyById(p.empresa) === null })
+            delegate: Controls.ItemDelegate {
+                required property var modelData
+                Layout.fillWidth: true
+                text: "Projeto sem empresa: " + modelData.titulo
+                onClicked: page.app.page = modelData.id
             }
         }
 

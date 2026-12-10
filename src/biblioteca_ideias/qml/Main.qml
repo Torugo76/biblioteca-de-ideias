@@ -13,9 +13,34 @@ Kirigami.ApplicationWindow {
     title: "Biblioteca de Ideias"
 
     property var selectedIdea: ({})
-    // "visao", "ideias" ou o id de uma empresa
+    // "visao", "ideias" ou o id de uma empresa ou de um projeto
     property string page: "visao"
     readonly property var currentCompany: backend.companies.find(function(c) { return c.id === root.page }) || null
+
+    readonly property var currentProject: backend.projects.find(function(p) { return p.id === root.page }) || null
+
+    function projectsOf(companyId) {
+        return backend.projects.filter(function(item) { return item.empresa === companyId })
+    }
+
+    function companyById(companyId) {
+        return backend.companies.find(function(c) { return c.id === companyId }) || null
+    }
+
+    function projectFromIdea(ideaId) {
+        return backend.projects.find(function(p) { return p.ideia_origem === ideaId }) || null
+    }
+
+    function projectStateTitle(key) {
+        var found = backend.projectStates.find(function(s) { return s.chave === key })
+        return found ? found.titulo : "Sem estado"
+    }
+
+    // Empresa do contexto atual, para pré-preencher ideias e projetos novos.
+    function contextCompany() {
+        if (currentCompany) return currentCompany.id
+        return currentProject ? currentProject.empresa : ""
+    }
 
     function ideasOf(companyId) {
         return backend.ideas.filter(function(item) { return item.empresa === companyId })
@@ -50,6 +75,7 @@ Kirigami.ApplicationWindow {
             ? backend.columns.findIndex(function(c) { return c.chave === idea.status }) : 0
         companyCombo.select(idea && idea.id ? idea.empresa : "")
         editorTabs.currentIndex = 0
+        editorHint.text = ""
         editorDialog.open()
         Qt.callLater(function() {
             editorDialog.dirty = false
@@ -105,7 +131,7 @@ Kirigami.ApplicationWindow {
                 text: "Nova ideia"
                 enabled: backend.ready
                 highlighted: true
-                onClicked: root.openNewIdea(root.currentCompany ? root.currentCompany.id : "")
+                onClicked: root.openNewIdea(root.contextCompany())
             }
         }
     }
@@ -128,10 +154,25 @@ Kirigami.ApplicationWindow {
         anchors.margins: Kirigami.Units.largeSpacing
         spacing: Kirigami.Units.largeSpacing
 
-        Controls.Label {
-            text: "Holding › " + (root.currentCompany ? root.currentCompany.titulo
-                                  : root.page === "ideias" ? "Ideias" : "Visão geral")
-            font.pixelSize: 16
+        Row {
+            id: breadcrumb
+            readonly property var company: root.currentCompany
+                || (root.currentProject ? root.companyById(root.currentProject.empresa) : null)
+            Controls.ToolButton { text: "Holding"; onClicked: root.page = "visao" }
+            Controls.ToolButton {
+                visible: breadcrumb.company !== null
+                text: breadcrumb.company ? "› " + breadcrumb.company.titulo : ""
+                onClicked: root.page = breadcrumb.company.id
+            }
+            Controls.ToolButton {
+                visible: breadcrumb.company === null
+                text: "› " + (root.page === "ideias" ? "Ideias"
+                              : root.currentProject ? "Sem empresa" : "Visão geral")
+            }
+            Controls.ToolButton {
+                visible: root.currentProject !== null
+                text: root.currentProject ? "› " + root.currentProject.titulo : ""
+            }
         }
 
         Controls.Label {
@@ -154,6 +195,15 @@ Kirigami.ApplicationWindow {
             Layout.fillHeight: true
             app: root
             onEditRequested: companyDialog.openFor(root.currentCompany)
+            onNewProject: projectDialog.openFor(null, root.currentCompany.id)
+        }
+
+        ProjectPage {
+            visible: root.currentProject !== null
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            app: root
+            onEditRequested: projectDialog.openFor(root.currentProject, "")
         }
 
         Controls.ScrollView {
@@ -288,6 +338,26 @@ Kirigami.ApplicationWindow {
                     }
                 }
                 Item { Layout.fillWidth: true }
+                Controls.Button {
+                    id: promoteButton
+                    readonly property var project: root.selectedIdea.id
+                        ? root.projectFromIdea(root.selectedIdea.id) : null
+                    visible: root.selectedIdea.id !== undefined
+                    text: project ? "Abrir projeto" : "Promover a projeto"
+                    onClicked: {
+                        if (project) {
+                            var target = project.id
+                            if (editorDialog.dirty) { editorHint.text = "Salve ou cancele antes de sair."; return }
+                            editorDialog.close()
+                            root.page = target
+                        } else if (editorDialog.dirty) {
+                            editorHint.text = "Salve a ideia antes de promovê-la."
+                        } else {
+                            editorDialog.close()
+                            projectDialog.openFromIdea(root.selectedIdea)
+                        }
+                    }
+                }
                 Controls.Label { text: "Empresa" }
                 Controls.ComboBox {
                     id: companyCombo
@@ -351,6 +421,10 @@ Kirigami.ApplicationWindow {
             RowLayout {
                 Layout.fillWidth: true
                 Controls.Label {
+                    id: editorHint
+                    color: Kirigami.Theme.negativeTextColor
+                }
+                Controls.Label {
                     text: editorDialog.dirty ? "Alterações não salvas" : ""
                     color: Kirigami.Theme.neutralTextColor
                     Layout.fillWidth: true
@@ -385,6 +459,14 @@ Kirigami.ApplicationWindow {
         width: Math.min(760, root.width - 48)
         height: Math.min(640, root.height - 48)
         onSaved: function(companyId) { root.page = companyId }
+    }
+
+    ProjectDialog {
+        id: projectDialog
+        anchors.centerIn: parent
+        width: Math.min(760, root.width - 48)
+        height: Math.min(640, root.height - 48)
+        onSaved: function(projectId) { root.page = projectId }
     }
 
     Controls.Dialog {

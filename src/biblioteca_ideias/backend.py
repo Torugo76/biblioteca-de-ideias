@@ -10,7 +10,8 @@ from PySide6.QtCore import QObject, Property, QLockFile, QStandardPaths, Qt, QUr
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from .storage import (
-    COLUMNS, COMPANY_BODY, COMPANY_STATES, INITIAL_BODY, MarkdownStore, StorageError,
+    COLUMNS, COMPANY_BODY, COMPANY_STATES, INITIAL_BODY, PROJECT_BODY, PROJECT_STATES,
+    MarkdownStore, StorageError,
 )
 from .git_sync import STATE_ERROR, STATE_LOCAL, SyncCoordinator
 from .bootstrap import BootstrapCoordinator, BootstrapError, validate_existing_vault
@@ -38,6 +39,7 @@ def default_state_path() -> Path:
 class Backend(QObject):
     ideasChanged = Signal()
     companiesChanged = Signal()
+    projectsChanged = Signal()
     noticeChanged = Signal()
     syncStateChanged = Signal()
     authStatusChanged = Signal()
@@ -66,6 +68,7 @@ class Backend(QObject):
         self._store: MarkdownStore | None = None
         self._ideas: list[dict[str, str]] = []
         self._companies: list[dict[str, str]] = []
+        self._projects: list[dict[str, str]] = []
         self._sync_state = STATE_LOCAL
         self._auth_status = "GitHub CLI não autenticado"
         self._sync: SyncCoordinator | None = None
@@ -130,8 +133,39 @@ class Backend(QObject):
     def _load(self) -> None:
         self._ideas = [idea.as_dict() for idea in self._store.list_ideas()]
         self._companies = [item.as_dict() for item in self._store.list_records("empresas")]
+        self._projects = [item.as_dict() for item in self._store.list_records("projetos")]
         self.ideasChanged.emit()
         self.companiesChanged.emit()
+        self.projectsChanged.emit()
+
+    @Property("QVariantList", notify=projectsChanged)
+    def projects(self) -> list[dict[str, str]]:
+        return self._projects
+
+    @Property("QVariantList", constant=True)
+    def projectStates(self) -> list[dict[str, str]]:
+        return [{"chave": key, "titulo": title} for key, title in PROJECT_STATES]
+
+    @Property(str, constant=True)
+    def projectBody(self) -> str:
+        return PROJECT_BODY
+
+    def _save_record(self, folder: str, record_id: str, title: str, body: str,
+                     fields: dict[str, str], expected_hash: str, label: str) -> str:
+        """Grava um registro, atualiza a tela e envia. Devolve o id ou vazio."""
+        before = {item.idea_id: item.path for item in self._store.list_records(folder)}
+        saved = self._store.save_record(folder, record_id, title, body, fields, expected_hash)
+        marker = self._store.mark_format()
+        paths = [path.relative_to(self._store.vault).as_posix()
+                 for path in (before.get(record_id), saved.path) if path is not None]
+        if marker:
+            paths.append(marker)
+        self.reload()
+        self._set_notice(f"{label.capitalize()} salvo." if label == "projeto"
+                         else f"{label.capitalize()} salva.")
+        if self._sync is not None and self._integration_enabled:
+            self._sync.request_save(tuple(paths), f"{label}: salvar {saved.title}")
+        return saved.idea_id
 
     @Slot(str, str, str, str, str, result=str)
     def saveCompany(self, company_id: str, title: str, state: str, body: str,
@@ -142,20 +176,41 @@ class Backend(QObject):
         try:
             if state not in {key for key, _ in COMPANY_STATES}:
                 raise StorageError("Estado de empresa inválido.")
-            before = {item.idea_id: item.path for item in self._store.list_records("empresas")}
-            saved = self._store.save_record(
-                "empresas", company_id, title, body, {"estado": state}, expected_hash,
-            )
-            marker = self._store.mark_format()
-            paths = [path.relative_to(self._store.vault).as_posix()
-                     for path in (before.get(company_id), saved.path) if path is not None]
-            if marker:
-                paths.append(marker)
-            self.reload()
-            self._set_notice("Empresa salva.")
-            if self._sync is not None and self._integration_enabled:
-                self._sync.request_save(tuple(paths), f"empresa: salvar {saved.title}")
-            return saved.idea_id
+            return self._save_record("empresas", company_id, title, body,
+                                     {"estado": state}, expected_hash, "empresa")
+        except StorageError as exc:
+            self._set_notice(str(exc))
+            return ""
+
+    @Slot(str, str, str, str, str, str, str, result=str)
+    def saveProject(self, project_id: str, title: str, company: str, state: str, body: str,
+                    expected_hash: str, source_idea: str) -> str:
+        """source_idea só vale na criação. A ideia de origem não é modificada."""
+        if self._store is None:
+            self._set_notice("O cofre ainda não está disponível.")
+            return ""
+        try:
+            if state not in {key for key, _ in PROJECT_STATES}:
+                raise StorageError("Estado de projeto inválido.")
+            companies = {item.idea_id for item in self._store.list_records("empresas")}
+            projects = self._store.list_records("projetos")
+            current = next((item for item in projects if item.idea_id == project_id), None)
+            # Um vínculo com empresa removida é mantido ao editar.
+            if company not in companies and not (
+                    current and current.extra.get("empresa") == company):
+                raise StorageError("Escolha a empresa do projeto.")
+            if any(item.idea_id != project_id and item.extra.get("empresa") == company
+                   and item.title.casefold() == title.strip().casefold() for item in projects):
+                raise StorageError("Esta empresa já tem um projeto com esse nome.")
+            fields = {"empresa": company, "estado": state}
+            if source_idea and not project_id:
+                if source_idea not in {idea.idea_id for idea in self._store.list_ideas()}:
+                    raise StorageError("A ideia de origem não foi encontrada.")
+                if any(item.extra.get("ideia_origem") == source_idea for item in projects):
+                    raise StorageError("Essa ideia já virou projeto.")
+                fields["ideia_origem"] = source_idea
+            return self._save_record("projetos", project_id, title, body,
+                                     fields, expected_hash, "projeto")
         except StorageError as exc:
             self._set_notice(str(exc))
             return ""

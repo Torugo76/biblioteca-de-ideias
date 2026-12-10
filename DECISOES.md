@@ -42,7 +42,8 @@
 - A árvore é Holding → Empresa → Projeto → Tarefa. Diretoria é um registro ligado e um filtro, não um nível.
 - Ideias continuam nas cinco colunas; serão promovidas a projeto, nunca convertidas sozinhas.
 - Cada tipo novo tem uma pasta plana; relações são por UUID. Os tipos são declarados só em `storage.py`.
-- Tarefas levam um sufixo do UUID no nome do arquivo, pois títulos se repetem entre projetos.
+- Tarefas e projetos levam um sufixo do UUID no nome do arquivo, pois títulos se repetem.
+- Promover uma ideia só cria o projeto, com `ideia_origem`; a ideia não é alterada, logo não há estado intermediário.
 - Campos desconhecidos do cabeçalho são sempre preservados.
 - `.formato` registra a versão do cofre; uma versão mais nova que a do aplicativo é recusada. Versões anteriores a esta não leem o marcador e precisam ser atualizadas antes do uso dos tipos novos.
 - Por enquanto o aplicativo é suportado somente em Linux/KDE.
