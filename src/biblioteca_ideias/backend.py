@@ -12,7 +12,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 from . import __version__
 from .storage import (
     COLUMNS, COMPANY_BODY, COMPANY_STATES, INITIAL_BODY, PROJECT_BODY, PROJECT_STATES,
-    TASK_BODY, TASK_STATES,
+    TASK_BODY, TASK_STATES, DECISION_STATES, ENTRY_BODIES,
     MarkdownStore, StorageError,
 )
 from .git_sync import STATE_ERROR, STATE_LOCAL, SyncCoordinator
@@ -43,6 +43,7 @@ class Backend(QObject):
     companiesChanged = Signal()
     projectsChanged = Signal()
     tasksChanged = Signal()
+    entriesChanged = Signal()
     noticeChanged = Signal()
     syncStateChanged = Signal()
     authStatusChanged = Signal()
@@ -73,6 +74,7 @@ class Backend(QObject):
         self._companies: list[dict[str, str]] = []
         self._projects: list[dict[str, str]] = []
         self._tasks: list[dict[str, object]] = []
+        self._entries: list[dict[str, object]] = []
         self._sync_state = STATE_LOCAL
         self._auth_status = "GitHub CLI não autenticado"
         self._sync: SyncCoordinator | None = None
@@ -143,6 +145,10 @@ class Backend(QObject):
         self.projectsChanged.emit()
         self._tasks = [item.as_dict() for item in self._store.list_records("tarefas")]
         self.tasksChanged.emit()
+        # Diretorias, decisões e documentos; "status" informa o tipo.
+        self._entries = [item.as_dict() for folder in ENTRY_BODIES
+                         for item in self._store.list_records(folder)]
+        self.entriesChanged.emit()
 
     @Property("QVariantList", notify=projectsChanged)
     def projects(self) -> list[dict[str, str]]:
@@ -167,7 +173,7 @@ class Backend(QObject):
         if marker:
             paths.append(marker)
         self.reload()
-        self._set_notice(f"{label.capitalize()} salvo." if label == "projeto"
+        self._set_notice(f"{label.capitalize()} salvo." if label in ("projeto", "documento")
                          else f"{label.capitalize()} salva.")
         if self._sync is not None and self._integration_enabled:
             self._sync.request_save(tuple(paths), f"{label}: salvar {saved.title}")
@@ -233,9 +239,59 @@ class Backend(QObject):
     def taskBody(self) -> str:
         return TASK_BODY
 
+    @Property("QVariantList", notify=entriesChanged)
+    def entries(self) -> list[dict[str, object]]:
+        return self._entries
+
+    @Property("QVariantList", constant=True)
+    def decisionStates(self) -> list[dict[str, str]]:
+        return [{"chave": key, "titulo": title} for key, title in DECISION_STATES]
+
+    @Property("QVariantMap", constant=True)
+    def entryBodies(self) -> dict[str, str]:
+        return ENTRY_BODIES
+
+    @Slot(str, str, str, str, str, str, str, str, result=str)
+    def saveEntry(self, folder: str, entry_id: str, title: str, company: str, project: str,
+                  body: str, expected_hash: str, value: str) -> str:
+        """value é o responsável (diretoria) ou o estado (decisão)."""
+        if self._store is None:
+            self._set_notice("O cofre ainda não está disponível.")
+            return ""
+        labels = {"diretorias": "diretoria", "decisoes": "decisão", "documentos": "documento"}
+        try:
+            if folder not in labels:
+                raise StorageError("Tipo de registro desconhecido.")
+            current = next((item for item in self._store.list_records(folder)
+                            if item.idea_id == entry_id), None)
+            kept = current.extra if current else {}
+            # Em um projeto, a empresa vem do projeto e não é repetida.
+            if project:
+                known = {item.idea_id for item in self._store.list_records("projetos")}
+                if project not in known and kept.get("projeto") != project:
+                    raise StorageError("Projeto não encontrado.")
+                fields = {"projeto": project, "empresa": ""}
+            else:
+                known = {item.idea_id for item in self._store.list_records("empresas")}
+                if company not in known and not (company and kept.get("empresa") == company):
+                    raise StorageError("Empresa não encontrada.")
+                fields = {"empresa": company, "projeto": ""}
+            if folder == "diretorias":
+                fields["responsavel"] = value.strip()
+            elif folder == "decisoes":
+                if value not in {key for key, _ in DECISION_STATES}:
+                    raise StorageError("Estado de decisão inválido.")
+                fields["estado"] = value
+            return self._save_record(folder, entry_id, title, body, fields,
+                                     expected_hash, labels[folder])
+        except StorageError as exc:
+            self._set_notice(str(exc))
+            return ""
+
     @Slot(str, str, str, str, str, str, "QVariantList", result=str)
+    @Slot(str, str, str, str, str, str, "QVariantList", str, result=str)
     def saveTask(self, task_id: str, title: str, project: str, state: str, body: str,
-                 expected_hash: str, blockers: list) -> str:
+                 expected_hash: str, blockers: list, directorate: str | None = None) -> str:
         if self._store is None:
             self._set_notice("O cofre ainda não está disponível.")
             return ""
@@ -251,6 +307,12 @@ class Backend(QObject):
             blockers = [str(item) for item in blockers]
             self._check_dependencies(task_id, blockers, tasks)
             fields = {"projeto": project, "estado": state, "bloqueada_por": blockers}
+            if directorate is not None:  # None mantém o vínculo atual
+                known = {item.idea_id for item in self._store.list_records("diretorias")}
+                kept = current.extra.get("diretoria") if current else ""
+                if directorate and directorate not in known and directorate != kept:
+                    raise StorageError("Diretoria não encontrada.")
+                fields["diretoria"] = directorate
             return self._save_record("tarefas", task_id, title, body,
                                      fields, expected_hash, "tarefa")
         except StorageError as exc:

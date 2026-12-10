@@ -26,6 +26,9 @@ ColumnLayout {
         id: tabs
         Controls.TabButton { text: "Resumo"; width: implicitWidth }
         Controls.TabButton { text: "Quadro"; width: implicitWidth }
+        Controls.TabButton { text: "Decisões"; width: implicitWidth }
+        Controls.TabButton { text: "Documentos"; width: implicitWidth }
+        Controls.TabButton { text: "Diretorias"; width: implicitWidth }
     }
 
     StackLayout {
@@ -98,7 +101,26 @@ ColumnLayout {
             TaskBoard {
                 app: page.app
                 showProject: true
+            companyId: page.company ? page.company.id : ""
                 tasks: page.company ? page.app.tasksOfCompany(page.company.id) : []
             }
+        EntryList {
+            app: page.app
+            kind: "decisoes"
+            companyId: page.company ? page.company.id : ""
+            newLabel: "Nova decisão"
+        }
+        EntryList {
+            app: page.app
+            kind: "documentos"
+            companyId: page.company ? page.company.id : ""
+            newLabel: "Novo documento"
+        }
+        EntryList {
+            app: page.app
+            kind: "diretorias"
+            companyId: page.company ? page.company.id : ""
+            newLabel: "Nova diretoria"
+        }
     }
 }

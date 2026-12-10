@@ -14,6 +14,16 @@ Controls.Dialog {
         return t.projeto === dialog.projectId && (!dialog.task || t.id !== dialog.task.id)
     })
 
+    readonly property var directorates: {
+        var project = backend.projects.find(function(p) { return p.id === dialog.projectId })
+        var company = project ? project.empresa : ""
+        return backend.entries.filter(function(e) {
+            return e.status === "diretorias" && e.empresa === company && company !== ""
+        })
+    }
+    // Diretoria removida da pasta continua vinculada até o usuário escolher outra.
+    property string missingDirectorate: ""
+
     modal: true
     closePolicy: Controls.Popup.NoAutoClose
     title: task ? "Editar tarefa" : "Nova tarefa"
@@ -25,6 +35,10 @@ Controls.Dialog {
         projectId = item ? item.projeto : project
         blockers = item ? item.bloqueada_por.slice() : []
         nameField.text = item ? item.titulo : ""
+        var wanted = item ? item.diretoria : ""
+        var found = directorateCombo.model.findIndex(function(d) { return d.id === wanted })
+        missingDirectorate = found < 0 ? wanted : ""
+        directorateCombo.currentIndex = Math.max(0, found)
         bodyField.text = item ? item.corpo : backend.taskBody
         stateCombo.currentIndex = Math.max(0, backend.taskStates.findIndex(
             function(s) { return item && s.chave === item.estado }))
@@ -42,6 +56,14 @@ Controls.Dialog {
                 Layout.preferredWidth: 180
                 model: backend.taskStates
                 textRole: "titulo"
+            }
+            Controls.Label { text: "Diretoria" }
+            Controls.ComboBox {
+                id: directorateCombo
+                Layout.preferredWidth: 220
+                model: [{ id: "", titulo: "Nenhuma" }].concat(dialog.directorates)
+                textRole: "titulo"
+                onActivated: dialog.missingDirectorate = ""
             }
         }
         MarkdownEditor {
@@ -97,7 +119,10 @@ Controls.Dialog {
                     var id = backend.saveTask(
                         dialog.task ? dialog.task.id : "", nameField.text, dialog.projectId,
                         backend.taskStates[stateCombo.currentIndex].chave, bodyField.text,
-                        dialog.task ? dialog.task.hash : "", dialog.blockers)
+                        dialog.task ? dialog.task.hash : "", dialog.blockers,
+                        directorateCombo.currentIndex > 0
+                            ? directorateCombo.model[directorateCombo.currentIndex].id
+                            : dialog.missingDirectorate)
                     if (id === "") dialog.problem = backend.notice
                     else dialog.close()
                 }

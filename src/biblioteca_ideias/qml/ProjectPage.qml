@@ -28,6 +28,8 @@ ColumnLayout {
         id: tabs
         Controls.TabButton { text: "Resumo"; width: implicitWidth }
         Controls.TabButton { text: "Quadro"; width: implicitWidth }
+        Controls.TabButton { text: "Decisões"; width: implicitWidth }
+        Controls.TabButton { text: "Documentos"; width: implicitWidth }
     }
 
     StackLayout {
@@ -72,8 +74,21 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     app: page.app
+                    companyId: page.project ? page.project.empresa : ""
                     tasks: page.project ? page.app.tasksOfProject(page.project.id) : []
                 }
             }
+        EntryList {
+            app: page.app
+            kind: "decisoes"
+            projectId: page.project ? page.project.id : ""
+            newLabel: "Nova decisão"
+        }
+        EntryList {
+            app: page.app
+            kind: "documentos"
+            projectId: page.project ? page.project.id : ""
+            newLabel: "Novo documento"
+        }
     }
 }

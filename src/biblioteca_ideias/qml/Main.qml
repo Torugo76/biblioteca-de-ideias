@@ -42,6 +42,33 @@ Kirigami.ApplicationWindow {
         return currentProject ? currentProject.empresa : ""
     }
 
+    // Registro de projeto herda a empresa do projeto.
+    function companyOfEntry(entry) {
+        if (!entry.projeto) return entry.empresa
+        var project = projectById(entry.projeto)
+        return project ? project.empresa : ""
+    }
+
+    function entriesOf(kind, companyId, projectId) {
+        return backend.entries.filter(function(e) {
+            return e.status === kind && (projectId ? e.projeto === projectId
+                                                   : root.companyOfEntry(e) === companyId)
+        })
+    }
+
+    function entryById(entryId) {
+        return backend.entries.find(function(e) { return e.id === entryId }) || null
+    }
+
+    function decisionStateTitle(key) {
+        var found = backend.decisionStates.find(function(s) { return s.chave === key })
+        return found ? found.titulo : "Sem estado"
+    }
+
+    function openEntry(kind, entry, companyId, projectId) {
+        entryDialog.openFor(kind, entry, companyId, projectId)
+    }
+
     function taskState(task) {
         // Estado desconhecido (editado à mão) aparece em "A fazer".
         return backend.taskStates.some(function(s) { return s.chave === task.estado }) ? task.estado : "a-fazer"
@@ -137,7 +164,7 @@ Kirigami.ApplicationWindow {
     Shortcut {
         sequences: [StandardKey.New]
         enabled: backend.ready && !editorDialog.visible && !companyDialog.visible
-                 && !projectDialog.visible && !taskDialog.visible
+                 && !projectDialog.visible && !taskDialog.visible && !entryDialog.visible
         onActivated: root.openNewIdea(root.contextCompany(), "entrada")
     }
 
@@ -496,6 +523,13 @@ Kirigami.ApplicationWindow {
 
     TaskDialog {
         id: taskDialog
+        anchors.centerIn: parent
+        width: Math.min(1100, root.width - 48)
+        height: Math.min(720, root.height - 48)
+    }
+
+    EntryDialog {
+        id: entryDialog
         anchors.centerIn: parent
         width: Math.min(1100, root.width - 48)
         height: Math.min(720, root.height - 48)

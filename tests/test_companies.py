@@ -124,6 +124,37 @@ class CompaniesTest(unittest.TestCase):
         self.assertEqual(self.task("inexistente"), "")
         self.assertEqual(len(self.backend.tasks), 3)
 
+    def entry(self, folder: str, company: str = "", project: str = "", value: str = "",
+              name: str = "Registro", entry_id: str = "", digest: str = "") -> str:
+        return self.backend.saveEntry(
+            folder, entry_id, name, company, project, "texto\n", digest, value)
+
+    def test_directorates_decisions_and_documents(self) -> None:
+        company = self.company()
+        project = self.project(company)
+        directorate = self.entry("diretorias", company, value="Ana")
+        self.assertTrue(directorate)
+        decision = self.entry("decisoes", company, project, "pendente")
+        self.assertTrue(decision)
+        self.assertTrue(self.entry("documentos", company))
+        self.assertTrue(self.entry("documentos", company))  # nomes podem repetir
+        item = next(e for e in self.backend.entries if e["id"] == decision)
+        self.assertEqual((item["projeto"], item["empresa"]), (project, ""))
+        self.assertEqual(self.entry("decisoes", company, value="talvez"), "")
+        self.assertEqual(self.entry("documentos", "inexistente"), "")
+        self.assertEqual(self.entry("empresas", company), "")
+
+    def test_task_keeps_directorate_when_moved(self) -> None:
+        company = self.company()
+        project = self.project(company)
+        directorate = self.entry("diretorias", company)
+        task = self.backend.saveTask(
+            "", "Logo", project, "a-fazer", "x\n", "", [], directorate)
+        self.assertTrue(self.backend.moveTask(task, "concluida", self.by_id(task)["hash"]))
+        self.assertEqual(self.by_id(task)["diretoria"], directorate)
+        self.assertEqual(self.backend.saveTask(
+            "", "Outra", project, "a-fazer", "x\n", "", [], "inexistente"), "")
+
     def test_screen_loads_without_qml_errors(self) -> None:
         # Em outro processo: a tela exige QGuiApplication, e os demais testes já
         # podem ter criado um QCoreApplication neste.

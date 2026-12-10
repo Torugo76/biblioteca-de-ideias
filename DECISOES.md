@@ -43,6 +43,8 @@
 - Ideias continuam nas cinco colunas; serão promovidas a projeto, nunca convertidas sozinhas.
 - Cada tipo novo tem uma pasta plana; relações são por UUID. Os tipos são declarados só em `storage.py`.
 - Tarefas e projetos levam um sufixo do UUID no nome do arquivo, pois títulos se repetem.
+- Diretorias pertencem à empresa. Decisões e documentos de projeto guardam só o projeto; a empresa vem dele.
+- Exceto empresas, todo registro leva sufixo do UUID no nome do arquivo.
 - "Bloqueada" não é estado gravado: é calculada pelas dependências ainda não concluídas.
 - Promover uma ideia só cria o projeto, com `ideia_origem`; a ideia não é alterada, logo não há estado intermediário.
 - Campos desconhecidos do cabeçalho são sempre preservados.

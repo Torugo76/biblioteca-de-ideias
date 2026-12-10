@@ -71,6 +71,16 @@ TASK_BODY = """## Descrição
 ## Critérios de aceite
 
 """
+DECISION_STATES: tuple[tuple[str, str], ...] = (
+    ("pendente", "Pendente"),
+    ("aprovada", "Aprovada"),
+    ("rejeitada", "Rejeitada"),
+)
+ENTRY_BODIES = {
+    "diretorias": "## Missão\n\n\n## Responsabilidades\n\n\n## Limites\n\n",
+    "decisoes": "## Contexto\n\n\n## Decisão\n\n\n## Consequências\n\n",
+    "documentos": "",
+}
 COMPANY_BODY = """## O que é
 
 
@@ -203,6 +213,8 @@ class Idea:
             "empresa": str(self.extra.get("empresa") or ""),
             "estado": str(self.extra.get("estado") or ""),
             "ideia_origem": str(self.extra.get("ideia_origem") or ""),
+            "responsavel": str(self.extra.get("responsavel") or ""),
+            "diretoria": str(self.extra.get("diretoria") or ""),
             "projeto": str(self.extra.get("projeto") or ""),
             "bloqueada_por": [str(item) for item in blockers] if isinstance(blockers, list) else [],
         }
@@ -244,8 +256,8 @@ def namespace(folder: str) -> str:
 
 def record_filename(folder: str, title: str, record_id: str) -> str:
     name = title_filename(title)
-    # Tarefas e projetos repetem títulos entre empresas diferentes.
-    if folder in ("tarefas", "projetos"):
+    # Fora as empresas, títulos se repetem entre contextos diferentes.
+    if folder in ENTITY_FOLDERS and folder != "empresas":
         return f"{name[:-3]}--{record_id.replace('-', '')[:6]}.md"
     return name
 

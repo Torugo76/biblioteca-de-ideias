@@ -9,6 +9,7 @@ Aplicativo desktop para Fedora KDE que organiza ideias em um quadro Kanban e gra
 - barra lateral com Visão geral, Ideias e Empresas; página de cada empresa e ligação de ideias a ela;
 - projetos dentro das empresas e promoção de ideia a projeto (a ideia permanece como está);
 - tarefas por projeto, com dependências e quadro do projeto ou da empresa (arrastar ou menu ⋯);
+- diretorias por empresa (filtro no quadro), decisões e documentos por empresa ou projeto;
 - criação, edição e movimentação de ideias;
 - quadro responsivo, contadores por coluna e cartões com data;
 - editor Markdown com prévia ao lado, listas que continuam no Enter e atalhos: Ctrl+T título, Ctrl+L lista, Ctrl+Shift+L checklist, Ctrl+B negrito, Ctrl+S salvar, Ctrl+N nova ideia;

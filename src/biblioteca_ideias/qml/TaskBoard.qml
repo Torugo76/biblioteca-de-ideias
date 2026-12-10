@@ -9,9 +9,28 @@ Item {
     required property var app
     property var tasks: []
     property bool showProject: false
+    property string companyId
+    readonly property var directorates: companyId ? app.entriesOf("diretorias", companyId, "") : []
+    readonly property var shownTasks: filter.currentIndex > 0 && filter.model[filter.currentIndex]
+        ? tasks.filter(function(t) { return t.diretoria === filter.model[filter.currentIndex].id })
+        : tasks
+
+    RowLayout {
+        id: filterRow
+        visible: board.directorates.length > 0
+        height: visible ? implicitHeight : 0
+        Controls.Label { text: "Diretoria" }
+        Controls.ComboBox {
+            id: filter
+            Layout.preferredWidth: 220
+            model: [{ id: "", titulo: "Todas" }].concat(board.directorates)
+            textRole: "titulo"
+        }
+    }
 
     RowLayout {
         anchors.fill: parent
+        anchors.topMargin: filterRow.height
         spacing: Kirigami.Units.smallSpacing
 
         Repeater {
@@ -19,7 +38,7 @@ Item {
             delegate: Rectangle {
                 id: column
                 required property var modelData
-                readonly property var items: board.tasks.filter(function(t) {
+                readonly property var items: board.shownTasks.filter(function(t) {
                     return board.app.taskState(t) === column.modelData.chave
                 })
                 Layout.fillWidth: true
@@ -99,6 +118,14 @@ Item {
                                             visible: board.showProject
                                             Layout.fillWidth: true
                                             text: board.app.projectName(card.task.projeto)
+                                            elide: Text.ElideRight
+                                            opacity: 0.7
+                                        }
+                                        Controls.Label {
+                                            readonly property var directorate: board.app.entryById(card.task.diretoria)
+                                            visible: directorate !== null
+                                            Layout.fillWidth: true
+                                            text: directorate ? directorate.titulo : ""
                                             elide: Text.ElideRight
                                             opacity: 0.7
                                         }

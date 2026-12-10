@@ -80,6 +80,26 @@ Controls.ScrollView {
             }
         }
 
+        Kirigami.Heading { level: 2; text: "Decisões pendentes" }
+        Controls.Label {
+            visible: pending.count === 0
+            text: "Nenhuma decisão pendente."
+            opacity: 0.7
+        }
+        Repeater {
+            id: pending
+            model: backend.entries.filter(function(e) {
+                return e.status === "decisoes" && e.estado === "pendente"
+            })
+            delegate: Controls.ItemDelegate {
+                required property var modelData
+                readonly property var company: page.app.companyById(page.app.companyOfEntry(modelData))
+                Layout.fillWidth: true
+                text: modelData.titulo + (company ? "  —  " + company.titulo : "")
+                onClicked: page.app.openEntry("decisoes", modelData, "", "")
+            }
+        }
+
         Kirigami.Heading { level: 2; text: "Ideias por etapa" }
         Flow {
             Layout.fillWidth: true
