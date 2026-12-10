@@ -126,7 +126,9 @@ def harden_vault_tree(root: Path) -> None:
         raise BootstrapError("Não foi possível aplicar permissões privadas ao cofre.") from exc
 
 
-def validate_existing_vault(vault: Path, *, require_remote_metadata: bool = False) -> None:
+def validate_existing_vault(
+    vault: Path, *, require_remote_metadata: bool = False, allow_local_changes: bool = False,
+) -> None:
     if vault.is_symlink() or not vault.is_dir():
         raise BootstrapError("O caminho do cofre não é uma pasta válida.")
     if not (vault / ".git").is_dir():
@@ -144,7 +146,8 @@ def validate_existing_vault(vault: Path, *, require_remote_metadata: bool = Fals
     if destination is None:
         raise BootstrapError("O remoto do cofre não corresponde ao repositório privado esperado.")
     status, records = service.status_records()
-    if status.returncode != 0 or service.has_any_changes(records):
+    # Um cofre já instalado pode ter edições feitas direto na pasta; um clone novo, não.
+    if status.returncode != 0 or (records and not allow_local_changes):
         raise BootstrapError("O cofre recebido contém alterações inesperadas e foi preservado para revisão.")
 
     validation_root = Path(tempfile.mkdtemp(prefix=".bootstrap-validation-", dir=vault.parent))
@@ -159,7 +162,7 @@ def validate_existing_vault(vault: Path, *, require_remote_metadata: bool = Fals
         if validation_root.exists():
             shutil.rmtree(validation_root)
     final_status, final_records = service.status_records()
-    if final_status.returncode != 0 or service.has_any_changes(final_records):
+    if final_status.returncode != 0 or final_records != records:
         raise BootstrapError("A validação alteraria o cofre; a instalação foi interrompida.")
 
 

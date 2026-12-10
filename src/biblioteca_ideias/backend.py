@@ -70,7 +70,7 @@ class Backend(QObject):
             self._initialize_store(sync_coordinator, auto_sync=False)
         elif vault_path.exists():
             try:
-                validate_existing_vault(vault_path)
+                validate_existing_vault(vault_path, allow_local_changes=True)
             except BootstrapError as exc:
                 self._notice = str(exc)
             else:

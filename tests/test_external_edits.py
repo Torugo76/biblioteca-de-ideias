@@ -2,8 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from biblioteca_ideias.bootstrap import BootstrapError, validate_existing_vault
 from biblioteca_ideias.git_sync import STATE_SYNCED
-from biblioteca_ideias.storage import CollisionError, MarkdownStore
+from biblioteca_ideias.storage import COLUMNS, CollisionError, MarkdownStore
 
 import test_git_sync as base
 from test_git_sync import git
@@ -78,6 +79,16 @@ class ExternalEditTest(unittest.TestCase):
         with self.assertRaises(CollisionError):
             self.store.create("Rascunho", "x")
         self.assertEqual(draft.read_text(encoding="utf-8"), "sem cabeçalho\n")
+
+    def test_app_opens_vault_with_pending_edits(self) -> None:
+        git(self.a, "remote", "set-url", "origin",
+            "https://github.com/Torugo76/biblioteca-de-ideias-cofre.git")
+        for column, _title in COLUMNS:
+            (self.a / column).mkdir(exist_ok=True)
+        self.idea.path.rename(self.idea.path.with_name("minha-ideia.md"))
+        with self.assertRaises(BootstrapError):
+            validate_existing_vault(self.a)
+        validate_existing_vault(self.a, allow_local_changes=True)
 
 
 if __name__ == "__main__":
