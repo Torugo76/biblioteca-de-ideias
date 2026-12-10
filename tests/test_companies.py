@@ -231,6 +231,11 @@ class CompaniesTest(unittest.TestCase):
         self.assertFalse(self.backend.linkOrigin(
             other, second["id"], self.record(other)["hash"]))
 
+    def test_page_preview_omits_only_a_repeated_title(self) -> None:
+        shown = self.backend.pageMarkdown("app - (Mimo)", "# App (Mimo)\n\ncorpo")
+        self.assertEqual(shown.strip(), "corpo")
+        self.assertIn("# Outro", self.backend.pageMarkdown("app", "# Outro\n\ncorpo"))
+
     def test_screen_loads_without_qml_errors(self) -> None:
         # Em outro processo: a tela exige QGuiApplication, e os demais testes já
         # podem ter criado um QCoreApplication neste.

@@ -131,6 +131,14 @@ Kirigami.ApplicationWindow {
         taskDialog.openFor(task, projectId)
     }
 
+    function taskSummary(tasks) {
+        if (tasks.length === 0) return "Nenhuma"
+        return backend.taskStates.map(function(state) {
+            var count = tasks.filter(function(t) { return root.taskState(t) === state.chave }).length
+            return count ? state.titulo + ": " + count : ""
+        }).filter(function(line) { return line }).join("\n")
+    }
+
     function ideasOf(companyId) {
         return backend.ideas.filter(function(item) { return item.empresa === companyId })
     }
@@ -244,19 +252,33 @@ Kirigami.ApplicationWindow {
                 enabled: backend.ready && backend.githubEnabled && backend.syncStatus !== "Sincronizando"
                 onClicked: backend.syncNow()
             }
-            Controls.Button { text: "Configurações"; onClicked: settingsDialog.open() }
-            Controls.Button { text: "Recarregar"; enabled: backend.ready; onClicked: backend.reload() }
             Controls.Button {
-                text: "Nova empresa"
-                visible: root.width >= 960  // em janela estreita, use o + da lateral
-                enabled: backend.ready
-                onClicked: companyDialog.openFor(null)
-            }
-            Controls.Button {
-                text: "Nova ideia"
+                text: "Novo ▾"
                 enabled: backend.ready
                 highlighted: true
-                onClicked: root.openNewIdea(root.contextCompany(), "entrada")
+                onClicked: newMenu.open()
+                Controls.Menu {
+                    id: newMenu
+                    Controls.MenuItem {
+                        text: "Ideia  (Ctrl+N)"
+                        onTriggered: root.openNewIdea(root.contextCompany(), "entrada")
+                    }
+                    Controls.MenuItem { text: "Empresa"; onTriggered: companyDialog.openFor(null) }
+                }
+            }
+            Controls.ToolButton {
+                text: "⋯"
+                Accessible.name: "Mais opções"
+                onClicked: moreMenu.open()
+                Controls.Menu {
+                    id: moreMenu
+                    Controls.MenuItem {
+                        text: "Recarregar"
+                        enabled: backend.ready
+                        onTriggered: backend.reload()
+                    }
+                    Controls.MenuItem { text: "Configurações"; onTriggered: settingsDialog.open() }
+                }
             }
         }
     }
@@ -266,7 +288,7 @@ Kirigami.ApplicationWindow {
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: 220
+        width: 270
         app: root
         onNewCompany: companyDialog.openFor(null)
         onShowDeleted: { trashProblem.text = ""; trashDialog.open() }

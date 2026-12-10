@@ -718,6 +718,17 @@ class Backend(QObject):
         if self._bootstrap is not None:
             self._bootstrap.close()
 
+    @Slot(str, str, result=str)
+    def pageMarkdown(self, title: str, markdown: str) -> str:
+        """Prévia para páginas: omite um título inicial igual ao do cabeçalho."""
+        def key(value: str) -> str:
+            return "".join(char for char in value.casefold() if char.isalnum())
+
+        first, _, rest = markdown.lstrip().partition("\n")
+        if first.startswith("# ") and key(first[2:]) == key(title):
+            markdown = rest.lstrip("\n")
+        return self.safePreviewMarkdown(markdown)
+
     @Slot(str, result=str)
     def safePreviewMarkdown(self, markdown: str) -> str:
         image_references: set[str] = set()

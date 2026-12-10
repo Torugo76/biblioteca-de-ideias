@@ -54,7 +54,7 @@ ColumnLayout {
     TextEdit {
         visible: section.showText && section.idea !== null
         Layout.fillWidth: true
-        text: section.idea ? backend.safePreviewMarkdown(section.idea.corpo) : ""
+        text: section.idea ? backend.pageMarkdown(section.idea.titulo, section.idea.corpo) : ""
         textFormat: TextEdit.MarkdownText
         wrapMode: TextEdit.Wrap
         readOnly: true

@@ -40,70 +40,96 @@ ColumnLayout {
             id: summary
             contentWidth: availableWidth
             clip: true
-            ColumnLayout {
+            RowLayout {
                 width: summary.availableWidth
-                spacing: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.gridUnit * 2
 
-                OriginSection {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    app: page.app
-                    record: page.company
-                    showText: true
-                }
+                    Layout.maximumWidth: 820
+                    Layout.alignment: Qt.AlignTop
+                    spacing: Kirigami.Units.largeSpacing
 
-                TextEdit {
-                    Layout.fillWidth: true
-                    text: page.company ? backend.safePreviewMarkdown(page.company.corpo) : ""
-                    textFormat: TextEdit.MarkdownText
-                    wrapMode: TextEdit.Wrap
-                    readOnly: true
-                    selectByMouse: true
-                    color: Kirigami.Theme.textColor
-                }
-
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Kirigami.Heading { level: 2; text: "Projetos"; Layout.fillWidth: true }
-                    Controls.Button { text: "Novo projeto"; onClicked: page.newProject() }
-                }
-                Controls.Label {
-                    visible: page.company !== null && page.app.projectsOf(page.company.id).length === 0
-                    text: "Nenhum projeto ainda."
-                    opacity: 0.7
-                }
-                Repeater {
-                    model: page.company ? page.app.projectsOf(page.company.id) : []
-                    delegate: Controls.ItemDelegate {
-                        required property var modelData
+                    OriginSection {
                         Layout.fillWidth: true
-                        text: modelData.titulo + "  —  " + page.app.projectStateTitle(modelData.estado)
-                        onClicked: page.app.page = modelData.id
+                        app: page.app
+                        record: page.company
+                        showText: true
                     }
-                }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    Kirigami.Heading { level: 2; text: "Ideias desta empresa"; Layout.fillWidth: true }
-                    Controls.Button {
-                        text: "Nova ideia aqui"
-                        onClicked: page.app.openNewIdea(page.company.id, "entrada")
-                    }
-                }
-                Controls.Label {
-                    visible: page.company !== null && page.app.ideasOf(page.company.id).length === 0
-                    text: "Nenhuma ideia ligada. Ligue uma pelo campo Empresa do editor."
-                    opacity: 0.7
-                }
-                Repeater {
-                    model: page.company ? page.app.ideasOf(page.company.id) : []
-                    delegate: Controls.ItemDelegate {
-                        required property var modelData
+                    TextEdit {
                         Layout.fillWidth: true
-                        text: modelData.titulo
-                        onClicked: page.app.openEditor(modelData)
+                        text: page.company ? backend.pageMarkdown(page.company.titulo, page.company.corpo) : ""
+                        textFormat: TextEdit.MarkdownText
+                        wrapMode: TextEdit.Wrap
+                        readOnly: true
+                        selectByMouse: true
+                        color: Kirigami.Theme.textColor
+                    }
+
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Kirigami.Heading { level: 2; text: "Projetos"; Layout.fillWidth: true }
+                        Controls.Button { text: "Novo projeto"; onClicked: page.newProject() }
+                    }
+                    Controls.Label {
+                        visible: page.company !== null && page.app.projectsOf(page.company.id).length === 0
+                        text: "Nenhum projeto ainda."
+                        opacity: 0.7
+                    }
+                    Repeater {
+                        model: page.company ? page.app.projectsOf(page.company.id) : []
+                        delegate: Controls.ItemDelegate {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            text: modelData.titulo + "  —  " + page.app.projectStateTitle(modelData.estado)
+                            onClicked: page.app.page = modelData.id
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Kirigami.Heading { level: 2; text: "Ideias desta empresa"; Layout.fillWidth: true }
+                        Controls.Button {
+                            text: "Nova ideia aqui"
+                            onClicked: page.app.openNewIdea(page.company.id, "entrada")
+                        }
+                    }
+                    Controls.Label {
+                        visible: page.company !== null && page.app.ideasOf(page.company.id).length === 0
+                        text: "Nenhuma ideia ligada. Ligue uma pelo campo Empresa do editor."
+                        opacity: 0.7
+                    }
+                    Repeater {
+                        model: page.company ? page.app.ideasOf(page.company.id) : []
+                        delegate: Controls.ItemDelegate {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            text: modelData.titulo
+                            onClicked: page.app.openEditor(modelData)
+                        }
                     }
                 }
+                InfoPanel {
+                    visible: summary.availableWidth >= 760
+                    Layout.preferredWidth: 240
+                    Layout.maximumWidth: 240
+                    Layout.alignment: Qt.AlignTop
+                    rows: {
+                        if (!page.company) return []
+                        var tasks = page.app.tasksOfCompany(page.company.id)
+                        var pending = page.app.entriesOf("decisoes", page.company.id, "")
+                            .filter(function(e) { return e.estado === "pendente" })
+                        return [
+                            { rotulo: "Estado", valor: page.app.stateTitle(page.company.estado) },
+                            { rotulo: "Projetos", valor: String(page.app.projectsOf(page.company.id).length) },
+                            { rotulo: "Tarefas", valor: page.app.taskSummary(tasks) },
+                            { rotulo: "Decisões pendentes", valor: String(pending.length) }
+                        ]
+                    }
+                }
+                Item { Layout.fillWidth: true }
             }
         }
             TaskBoard {

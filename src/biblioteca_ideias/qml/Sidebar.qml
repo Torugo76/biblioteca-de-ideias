@@ -12,6 +12,8 @@ Controls.Pane {
     component Entry: Controls.ItemDelegate {
         property string target
         Layout.fillWidth: true
+        Controls.ToolTip.visible: hovered && contentItem.truncated === true
+        Controls.ToolTip.text: text
         highlighted: sidebar.app.page === target
         onClicked: sidebar.app.page = target
     }
@@ -20,8 +22,12 @@ Controls.Pane {
         anchors.fill: parent
         spacing: Kirigami.Units.smallSpacing
 
-        Entry { text: "Visão geral"; target: "visao" }
-        Entry { text: "Ideias  (" + sidebar.app.funnelIdeas.length + ")"; target: "ideias" }
+        Entry { text: "Visão geral"; target: "visao"; icon.name: "go-home" }
+        Entry {
+            text: "Ideias  (" + sidebar.app.funnelIdeas.length + ")"
+            target: "ideias"
+            icon.name: "draw-text"
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -48,12 +54,17 @@ Controls.Pane {
                         required property var modelData
                         Layout.fillWidth: true
                         spacing: 0
-                        Entry { text: companyNode.modelData.titulo; target: companyNode.modelData.id }
+                        Entry {
+                            text: companyNode.modelData.titulo
+                            target: companyNode.modelData.id
+                            icon.name: "folder"
+                        }
                         Repeater {
                             model: sidebar.app.projectsOf(companyNode.modelData.id)
                             delegate: Entry {
                                 required property var modelData
                                 Layout.leftMargin: Kirigami.Units.largeSpacing * 2
+                                icon.name: "view-list-details"
                                 text: modelData.titulo
                                 target: modelData.id
                             }
@@ -73,6 +84,7 @@ Controls.Pane {
         Controls.ItemDelegate {
             Layout.fillWidth: true
             text: "Excluídos  (" + backend.deleted.length + ")"
+            icon.name: "user-trash"
             onClicked: sidebar.showDeleted()
         }
     }
