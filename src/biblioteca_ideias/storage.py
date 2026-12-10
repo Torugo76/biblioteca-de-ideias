@@ -29,6 +29,29 @@ ENTITY_FOLDERS = ("empresas", "projetos", "tarefas", "diretorias", "documentos",
 FOLDERS = tuple(key for key, _ in COLUMNS) + ENTITY_FOLDERS
 KNOWN_FIELDS = ("id", "titulo", "criada_em", "atualizada_em")
 FORMAT_FILE = ".formato"
+COMPANY_STATES: tuple[tuple[str, str], ...] = (
+    ("ideia", "Ideia"),
+    ("validacao", "Validação"),
+    ("planejamento", "Planejamento"),
+    ("operacao", "Operação"),
+    ("pausada", "Pausada"),
+    ("encerrada", "Encerrada"),
+)
+COMPANY_BODY = """## O que é
+
+
+## Problema que resolve
+
+
+## Público
+
+
+## Modelo de negócio
+
+
+## Objetivos
+
+"""
 FORMAT_VERSION = 2
 MAX_FILE_SIZE = 2 * 1024 * 1024
 MAX_FILENAME_BYTES = 240
@@ -142,6 +165,8 @@ class Idea:
             "atualizada_em": self.updated_at,
             "hash": self.content_hash,
             "arquivo": self.path.name,
+            "empresa": str(self.extra.get("empresa") or ""),
+            "estado": str(self.extra.get("estado") or ""),
         }
 
 
@@ -435,7 +460,7 @@ class MarkdownStore:
             if idea.idea_id != excluding_id and filename_key(idea.path.name) == wanted:
                 raise CollisionError(f"Já existe uma ideia chamada “{target.stem}”.")
 
-    def create(self, title: str, body: str) -> Idea:
+    def create(self, title: str, body: str, extra: dict | None = None) -> Idea:
         if not title.strip():
             raise StorageError("Informe um título.")
         self._refresh_index()
@@ -445,7 +470,7 @@ class MarkdownStore:
             raise CollisionError(f"Já existe um arquivo chamado “{target.name}”.")
         idea_id = str(uuid.uuid4())
         now = self._now()
-        data = self._serialize(idea_id, title, body or INITIAL_BODY, now, now)
+        data = self._serialize(idea_id, title, body or INITIAL_BODY, now, now, extra)
         self._validate_serialized_size(data)
         self._atomic_write(target, data)
         self._refresh_index()
@@ -458,6 +483,7 @@ class MarkdownStore:
         body: str,
         status: str,
         expected_hash: str,
+        extra: dict | None = None,
     ) -> Idea:
         if not title.strip():
             raise StorageError("Informe um título.")
@@ -474,25 +500,98 @@ class MarkdownStore:
         if target != current.path and target.exists() and not target.samefile(current.path):
             raise CollisionError(f"Já existe um arquivo chamado “{target.name}”.")
         data = self._serialize(
-            idea_id, title, body, current.created_at, self._now(), current.extra,
+            idea_id, title, body, current.created_at, self._now(),
+            current.extra if extra is None else extra,
         )
         self._validate_serialized_size(data)
-        original = current.path.read_bytes()
-        self._write_journal(current.path, target, original)
+        self._replace_file(current.path, target, data)
+        self._refresh_index()
+        return self._ideas_by_id[idea_id]
+
+    def _replace_file(self, source: Path, target: Path, data: bytes) -> None:
+        original = source.read_bytes()
+        self._write_journal(source, target, original)
         try:
             self._atomic_write(target, data)
             self._failure_hook("target-written")
-            if target != current.path:
-                current.path.unlink()
+            if target != source:
+                source.unlink()
             self._failure_hook("source-removed")
         except Exception as exc:
             self._recover_interrupted_save()
             if isinstance(exc, StorageError):
                 raise
-            raise StorageError("A operação falhou e a ideia original foi restaurada.") from exc
+            raise StorageError("A operação falhou e o arquivo original foi restaurado.") from exc
         self._clear_journal()
-        self._refresh_index()
-        return self._ideas_by_id[idea_id]
+
+    def list_records(self, folder: str) -> list[Idea]:
+        """Registros de um tipo (empresas, projetos…). Arquivo inválido fica de fora."""
+        if folder not in ENTITY_FOLDERS:
+            raise StorageError("Tipo de registro desconhecido.")
+        vault_format(self.vault)
+        directory = self.vault / folder
+        if directory.is_symlink():
+            raise StorageError(f"A pasta {folder} se tornou um link simbólico.")
+        records: dict[str, Idea] = {}
+        for path in sorted(directory.glob("*.md")):
+            try:
+                record = self._parse(path, folder)
+            except InvalidIdeaError as exc:
+                self.problems.append(str(exc))
+                continue
+            if record.idea_id in records:
+                self.problems.append(f"UUID duplicado: {path.name}")
+                continue
+            records[record.idea_id] = record
+        return sorted(records.values(), key=lambda record: record.title.casefold())
+
+    def _record_target(self, folder: str, title: str, record_id: str,
+                       current: Path | None = None) -> Path:
+        directory = self.vault / folder
+        if directory.is_symlink():
+            raise StorageError(f"A pasta {folder} não pode ser um link simbólico.")
+        directory.mkdir(exist_ok=True, mode=0o700)
+        target = directory / record_filename(folder, title, record_id)
+        for path in directory.glob("*.md"):
+            if path != current and filename_key(path.name) == filename_key(target.name):
+                raise CollisionError(f"Já existe um registro chamado “{title}”.")
+        return target
+
+    def save_record(self, folder: str, record_id: str, title: str, body: str,
+                    fields: dict, expected_hash: str = "") -> Idea:
+        """Cria (record_id vazio) ou atualiza um registro, preservando campos extras."""
+        if not title.strip():
+            raise StorageError("Informe um nome.")
+        existing = {record.idea_id: record for record in self.list_records(folder)}
+        current = existing.get(record_id)
+        if record_id and current is None:
+            raise StorageError("Registro não encontrado.")
+        if current is not None and current.content_hash != expected_hash:
+            raise ExternalChangeError(
+                "O registro foi alterado por outro programa. Recarregue antes de salvar."
+            )
+        now = self._now()
+        record_id = record_id or str(uuid.uuid4())
+        data = self._serialize(
+            record_id, title.strip(), body, current.created_at if current else now, now,
+            {**(current.extra if current else {}), **fields},
+        )
+        self._validate_serialized_size(data)
+        target = self._record_target(
+            folder, title.strip(), record_id, current.path if current else None,
+        )
+        if current is None:
+            self._atomic_write(target, data)
+        else:
+            self._replace_file(current.path, target, data)
+        return self._parse(target, folder)
+
+    def mark_format(self) -> str:
+        """Grava a versão de formato na primeira vez que o cofre usa um tipo novo."""
+        if vault_format(self.vault) >= FORMAT_VERSION:
+            return ""
+        self._atomic_write(self.vault / FORMAT_FILE, f"{FORMAT_VERSION}\n".encode("ascii"))
+        return FORMAT_FILE
 
     def plan_title_migration(self) -> list[MigrationItem]:
         ideas = self._refresh_index()

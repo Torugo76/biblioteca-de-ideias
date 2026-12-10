@@ -9,7 +9,9 @@ import re
 from PySide6.QtCore import QObject, Property, QLockFile, QStandardPaths, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
-from .storage import COLUMNS, INITIAL_BODY, MarkdownStore, StorageError
+from .storage import (
+    COLUMNS, COMPANY_BODY, COMPANY_STATES, INITIAL_BODY, MarkdownStore, StorageError,
+)
 from .git_sync import STATE_ERROR, STATE_LOCAL, SyncCoordinator
 from .bootstrap import BootstrapCoordinator, BootstrapError, validate_existing_vault
 
@@ -35,6 +37,7 @@ def default_state_path() -> Path:
 
 class Backend(QObject):
     ideasChanged = Signal()
+    companiesChanged = Signal()
     noticeChanged = Signal()
     syncStateChanged = Signal()
     authStatusChanged = Signal()
@@ -62,6 +65,7 @@ class Backend(QObject):
         self._integration_enabled = not self._disabled_marker.exists()
         self._store: MarkdownStore | None = None
         self._ideas: list[dict[str, str]] = []
+        self._companies: list[dict[str, str]] = []
         self._sync_state = STATE_LOCAL
         self._auth_status = "GitHub CLI não autenticado"
         self._sync: SyncCoordinator | None = None
@@ -110,6 +114,51 @@ class Backend(QObject):
     @Property("QVariantList", notify=ideasChanged)
     def ideas(self) -> list[dict[str, str]]:
         return self._ideas
+
+    @Property("QVariantList", notify=companiesChanged)
+    def companies(self) -> list[dict[str, str]]:
+        return self._companies
+
+    @Property("QVariantList", constant=True)
+    def companyStates(self) -> list[dict[str, str]]:
+        return [{"chave": key, "titulo": title} for key, title in COMPANY_STATES]
+
+    @Property(str, constant=True)
+    def companyBody(self) -> str:
+        return COMPANY_BODY
+
+    def _load(self) -> None:
+        self._ideas = [idea.as_dict() for idea in self._store.list_ideas()]
+        self._companies = [item.as_dict() for item in self._store.list_records("empresas")]
+        self.ideasChanged.emit()
+        self.companiesChanged.emit()
+
+    @Slot(str, str, str, str, str, result=str)
+    def saveCompany(self, company_id: str, title: str, state: str, body: str,
+                    expected_hash: str) -> str:
+        if self._store is None:
+            self._set_notice("O cofre ainda não está disponível.")
+            return ""
+        try:
+            if state not in {key for key, _ in COMPANY_STATES}:
+                raise StorageError("Estado de empresa inválido.")
+            before = {item.idea_id: item.path for item in self._store.list_records("empresas")}
+            saved = self._store.save_record(
+                "empresas", company_id, title, body, {"estado": state}, expected_hash,
+            )
+            marker = self._store.mark_format()
+            paths = [path.relative_to(self._store.vault).as_posix()
+                     for path in (before.get(company_id), saved.path) if path is not None]
+            if marker:
+                paths.append(marker)
+            self.reload()
+            self._set_notice("Empresa salva.")
+            if self._sync is not None and self._integration_enabled:
+                self._sync.request_save(tuple(paths), f"empresa: salvar {saved.title}")
+            return saved.idea_id
+        except StorageError as exc:
+            self._set_notice(str(exc))
+            return ""
 
     @Property("QVariantList", notify=conflictsChanged)
     def conflicts(self) -> list[dict[str, object]]:
@@ -215,8 +264,7 @@ class Backend(QObject):
     @Slot()
     def _reload_after_fast_forward(self) -> None:
         try:
-            self._ideas = [idea.as_dict() for idea in self._store.list_ideas()]
-            self.ideasChanged.emit()
+            self._load()
             self._set_notice(self._problem_notice() or "Cofre atualizado pelo Git.")
         except StorageError as exc:
             self._set_notice(str(exc))
@@ -229,19 +277,19 @@ class Backend(QObject):
             self._set_notice("Conecte o GitHub para instalar o cofre privado existente.")
             return
         try:
-            self._ideas = [idea.as_dict() for idea in self._store.list_ideas()]
-            self.ideasChanged.emit()
+            self._load()
             self._set_notice(self._problem_notice() or "Cofre recarregado com segurança.")
         except StorageError as exc:
             self._set_notice(str(exc))
 
     @Slot(str, str, result=bool)
-    def createIdea(self, title: str, body: str) -> bool:
+    @Slot(str, str, str, result=bool)
+    def createIdea(self, title: str, body: str, company: str = "") -> bool:
         if self._store is None:
             self._set_notice("O cofre ainda não está disponível.")
             return False
         try:
-            created = self._store.create(title, body)
+            created = self._store.create(title, body, {"empresa": company} if company else None)
             self.reload()
             self._set_notice("Ideia criada em Entrada.")
             relative = created.path.relative_to(self._store.vault).as_posix()
@@ -253,13 +301,22 @@ class Backend(QObject):
             return False
 
     @Slot(str, str, str, str, str, result=bool)
-    def saveIdea(self, idea_id: str, title: str, body: str, status: str, expected_hash: str) -> bool:
+    @Slot(str, str, str, str, str, str, result=bool)
+    def saveIdea(self, idea_id: str, title: str, body: str, status: str, expected_hash: str,
+                 company: str | None = None) -> bool:
         if self._store is None:
             self._set_notice("O cofre ainda não está disponível.")
             return False
         try:
             current = {idea.idea_id: idea for idea in self._store.list_ideas()}[idea_id]
-            saved = self._store.save_idea(idea_id, title, body, status, expected_hash)
+            extra = None
+            if company is not None:  # vazio remove o vínculo; None o mantém
+                extra = {key: value for key, value in current.extra.items() if key != "empresa"}
+                if company:
+                    extra["empresa"] = company
+            saved = self._store.save_idea(
+                idea_id, title, body, status, expected_hash, extra,
+            )
             self.reload()
             self._set_notice("Ideia salva.")
             paths = (

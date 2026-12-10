@@ -13,6 +13,23 @@ Kirigami.ApplicationWindow {
     title: "Biblioteca de Ideias"
 
     property var selectedIdea: ({})
+    // "visao", "ideias" ou o id de uma empresa
+    property string page: "visao"
+    readonly property var currentCompany: backend.companies.find(function(c) { return c.id === root.page }) || null
+
+    function ideasOf(companyId) {
+        return backend.ideas.filter(function(item) { return item.empresa === companyId })
+    }
+
+    function stateTitle(key) {
+        var found = backend.companyStates.find(function(s) { return s.chave === key })
+        return found ? found.titulo : "Sem estado"
+    }
+
+    function openNewIdea(companyId) {
+        openEditor(null)
+        companyCombo.select(companyId)
+    }
 
     function ideasFor(status) {
         return backend.ideas.filter(function(item) { return item.status === status })
@@ -31,6 +48,7 @@ Kirigami.ApplicationWindow {
         editorBody.text = idea && idea.id ? idea.corpo : backend.initialBody
         statusCombo.currentIndex = idea && idea.id
             ? backend.columns.findIndex(function(c) { return c.chave === idea.status }) : 0
+        companyCombo.select(idea && idea.id ? idea.empresa : "")
         editorTabs.currentIndex = 0
         editorDialog.open()
         Qt.callLater(function() {
@@ -82,14 +100,39 @@ Kirigami.ApplicationWindow {
             }
             Controls.Button { text: "Configurações"; onClicked: settingsDialog.open() }
             Controls.Button { text: "Recarregar"; enabled: backend.ready; onClicked: backend.reload() }
-            Controls.Button { text: "Nova ideia"; enabled: backend.ready; highlighted: true; onClicked: root.openEditor(null) }
+            Controls.Button { text: "Nova empresa"; enabled: backend.ready; onClicked: companyDialog.openFor(null) }
+            Controls.Button {
+                text: "Nova ideia"
+                enabled: backend.ready
+                highlighted: true
+                onClicked: root.openNewIdea(root.currentCompany ? root.currentCompany.id : "")
+            }
         }
     }
 
+    Sidebar {
+        id: sidebar
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 220
+        app: root
+        onNewCompany: companyDialog.openFor(null)
+    }
+
     ColumnLayout {
-        anchors.fill: parent
+        anchors.left: sidebar.right
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
         anchors.margins: Kirigami.Units.largeSpacing
         spacing: Kirigami.Units.largeSpacing
+
+        Controls.Label {
+            text: "Holding › " + (root.currentCompany ? root.currentCompany.titulo
+                                  : root.page === "ideias" ? "Ideias" : "Visão geral")
+            font.pixelSize: 16
+        }
 
         Controls.Label {
             Layout.fillWidth: true
@@ -98,8 +141,24 @@ Kirigami.ApplicationWindow {
             color: Kirigami.Theme.disabledTextColor
         }
 
+        OverviewPage {
+            visible: root.page === "visao"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            app: root
+        }
+
+        CompanyPage {
+            visible: root.currentCompany !== null
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            app: root
+            onEditRequested: companyDialog.openFor(root.currentCompany)
+        }
+
         Controls.ScrollView {
             id: boardScroll
+            visible: root.page === "ideias"
             Layout.fillWidth: true
             Layout.fillHeight: true
             contentWidth: board.width
@@ -110,7 +169,7 @@ Kirigami.ApplicationWindow {
                 id: board
                 height: boardScroll.availableHeight
                 spacing: Kirigami.Units.largeSpacing
-                width: Math.max(boardScroll.availableWidth, 5 * 270 + 4 * spacing)
+                width: Math.max(boardScroll.availableWidth, 5 * 210 + 4 * spacing)
 
                 Repeater {
                     model: backend.columns
@@ -229,6 +288,24 @@ Kirigami.ApplicationWindow {
                     }
                 }
                 Item { Layout.fillWidth: true }
+                Controls.Label { text: "Empresa" }
+                Controls.ComboBox {
+                    id: companyCombo
+                    Layout.preferredWidth: 180
+                    model: [{ id: "", titulo: "Nenhuma" }].concat(backend.companies)
+                    textRole: "titulo"
+                    // Empresa ausente (arquivo removido) não apaga o vínculo ao salvar.
+                    property string missing: ""
+                    function select(companyId) {
+                        var index = model.findIndex(function(c) { return c.id === companyId })
+                        missing = index < 0 ? companyId : ""
+                        currentIndex = Math.max(0, index)
+                    }
+                    function value() {
+                        return currentIndex > 0 ? model[currentIndex].id : missing
+                    }
+                    onActivated: { missing = ""; editorDialog.dirty = true }
+                }
                 Controls.Label { text: "Coluna" }
                 Controls.ComboBox {
                     id: statusCombo
@@ -288,9 +365,9 @@ Kirigami.ApplicationWindow {
                             var newStatus = backend.columns[statusCombo.currentIndex].chave
                             saved = backend.saveIdea(root.selectedIdea.id, editorTitle.text,
                                                      editorBody.text, newStatus,
-                                                     root.selectedIdea.hash)
+                                                     root.selectedIdea.hash, companyCombo.value())
                         } else {
-                            saved = backend.createIdea(editorTitle.text, editorBody.text)
+                            saved = backend.createIdea(editorTitle.text, editorBody.text, companyCombo.value())
                         }
                         if (saved) {
                             editorDialog.dirty = false
@@ -300,6 +377,14 @@ Kirigami.ApplicationWindow {
                 }
             }
         }
+    }
+
+    CompanyDialog {
+        id: companyDialog
+        anchors.centerIn: parent
+        width: Math.min(760, root.width - 48)
+        height: Math.min(640, root.height - 48)
+        onSaved: function(companyId) { root.page = companyId }
     }
 
     Controls.Dialog {

@@ -1,0 +1,108 @@
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from PySide6.QtCore import QCoreApplication
+
+from biblioteca_ideias.backend import Backend
+from biblioteca_ideias.storage import FORMAT_FILE
+
+QML = Path(__file__).parents[1] / "src" / "biblioteca_ideias" / "qml" / "Main.qml"
+
+
+class CompaniesTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QCoreApplication.instance() or QCoreApplication([])
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.vault = Path(self.temp.name) / "cofre"
+        self.backend = Backend(vault=self.vault)
+
+    def tearDown(self) -> None:
+        self.backend.close()
+        self.temp.cleanup()
+
+    def company(self, name: str = "Acme", company_id: str = "", state: str = "ideia",
+                digest: str = "") -> str:
+        return self.backend.saveCompany(company_id, name, state, "## O que é\n\ntexto\n", digest)
+
+    def test_create_and_rename_keeps_identity_and_extra_fields(self) -> None:
+        company_id = self.company()
+        self.assertTrue(company_id)
+        path = self.vault / "empresas" / "Acme.md"
+        path.write_text(path.read_text().replace("titulo:", "site: x\ntitulo:"), encoding="utf-8")
+        self.backend.reload()
+        item = self.backend.companies[0]
+        self.assertEqual(self.company("Acme Novo", company_id, "operacao", item["hash"]), company_id)
+        self.assertFalse(path.exists())
+        text = (self.vault / "empresas" / "Acme Novo.md").read_text(encoding="utf-8")
+        self.assertIn("site: x", text)
+        self.assertIn("estado: operacao", text)
+        self.assertEqual((self.vault / FORMAT_FILE).read_text(), "2\n")
+
+    def test_duplicate_name_and_stale_edit_are_refused(self) -> None:
+        company_id = self.company()
+        self.assertEqual(self.company("ACME"), "")
+        self.assertEqual(self.company("Acme", company_id, digest="velho"), "")
+        self.assertEqual(len(self.backend.companies), 1)
+
+    def test_failed_save_does_not_mark_the_format(self) -> None:
+        self.assertEqual(self.company("   "), "")
+        self.assertFalse((self.vault / FORMAT_FILE).exists())
+
+    def test_link_keep_and_remove_company_on_idea(self) -> None:
+        company_id = self.company()
+        self.assertTrue(self.backend.createIdea("Ideia", "texto", company_id))
+        idea = self.backend.ideas[0]
+        self.assertEqual(idea["empresa"], company_id)
+        self.assertTrue(self.backend.saveIdea(
+            idea["id"], "Ideia", "novo", "avaliando", idea["hash"]))
+        idea = self.backend.ideas[0]
+        self.assertEqual(idea["empresa"], company_id)
+        self.assertTrue(self.backend.saveIdea(
+            idea["id"], "Ideia", "novo", "avaliando", idea["hash"], ""))
+        self.assertEqual(self.backend.ideas[0]["empresa"], "")
+
+    def test_screen_loads_without_qml_errors(self) -> None:
+        # Em outro processo: a tela exige QGuiApplication, e os demais testes já
+        # podem ter criado um QCoreApplication neste.
+        self.company()
+        self.backend.close()
+        self.backend._lock.unlock()
+        script = (
+            "import sys\n"
+            "from PySide6.QtCore import QUrl\n"
+            "from PySide6.QtGui import QGuiApplication\n"
+            "from PySide6.QtQml import QQmlApplicationEngine\n"
+            "from biblioteca_ideias.backend import Backend\n"
+            "app = QGuiApplication(sys.argv)\n"
+            "backend = Backend(vault=__import__('pathlib').Path(sys.argv[1]))\n"
+            "engine = QQmlApplicationEngine()\n"
+            "found = []\n"
+            "engine.warnings.connect(lambda items: found.extend(i.toString() for i in items))\n"
+            "engine.rootContext().setContextProperty('backend', backend)\n"
+            "engine.load(QUrl.fromLocalFile(sys.argv[2]))\n"
+            "app.processEvents()\n"
+            "errors = [w for w in found if 'Error' in w]\n"
+            "ok = bool(engine.rootObjects()) and not errors\n"
+            "print('\\n'.join(found))\n"
+            "del engine\n"
+            "backend.close()\n"
+            "sys.exit(0 if ok else 1)\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(self.vault), str(QML)],
+            capture_output=True, text=True, timeout=60,
+            env={**os.environ, "QT_QPA_PLATFORM": "offscreen",
+                 "PYTHONPATH": str(QML.parents[2])},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
