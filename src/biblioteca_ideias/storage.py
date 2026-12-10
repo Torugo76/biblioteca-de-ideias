@@ -59,6 +59,10 @@ class ExternalChangeError(StorageError):
     pass
 
 
+class InvalidIdeaError(StorageError):
+    """Conteúdo de um único arquivo inválido; o restante do cofre segue utilizável."""
+
+
 class CollisionError(StorageError):
     pass
 
@@ -283,32 +287,33 @@ class MarkdownStore:
                 f"A ideia excede o limite de {MAX_FILE_SIZE // (1024 * 1024)} MB."
             )
 
-    def _parse(self, path: Path, status: str) -> Idea:
+    @classmethod
+    def _parse(cls, path: Path, status: str) -> Idea:
         if path.is_symlink() or not path.is_file():
             raise StorageError(f"Arquivo inseguro ignorado: {path.name}")
         data = path.read_bytes()
         if len(data) > MAX_FILE_SIZE:
-            raise StorageError(f"Arquivo muito grande: {path.name}")
+            raise InvalidIdeaError(f"Arquivo muito grande: {path.name}")
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise StorageError(f"Arquivo não está em UTF-8: {path.name}") from exc
+            raise InvalidIdeaError(f"Arquivo não está em UTF-8: {path.name}") from exc
         match = FRONT_MATTER.match(text)
         if not match:
-            raise StorageError(f"Markdown sem cabeçalho válido: {path.name}")
+            raise InvalidIdeaError(f"Markdown sem cabeçalho válido: {path.name}")
         try:
             meta = yaml.safe_load(match.group(1))
         except yaml.YAMLError as exc:
-            raise StorageError(f"Cabeçalho YAML inválido: {path.name}") from exc
+            raise InvalidIdeaError(f"Cabeçalho YAML inválido: {path.name}") from exc
         if not isinstance(meta, dict):
-            raise StorageError(f"Cabeçalho inválido: {path.name}")
+            raise InvalidIdeaError(f"Cabeçalho inválido: {path.name}")
         required = ("id", "titulo", "criada_em", "atualizada_em")
         if any(not isinstance(meta.get(field), str) for field in required):
-            raise StorageError(f"Campos obrigatórios inválidos: {path.name}")
+            raise InvalidIdeaError(f"Campos obrigatórios inválidos: {path.name}")
         try:
             canonical_id = str(uuid.UUID(meta["id"]))
         except ValueError as exc:
-            raise StorageError(f"UUID inválido: {path.name}") from exc
+            raise InvalidIdeaError(f"UUID inválido: {path.name}") from exc
         body = match.group(2)
         if body.startswith("\n"):
             body = body[1:]
@@ -320,7 +325,7 @@ class MarkdownStore:
             status=status,
             created_at=meta["criada_em"],
             updated_at=meta["atualizada_em"],
-            content_hash=self._digest(data),
+            content_hash=cls._digest(data),
             path=path,
         )
 
@@ -328,12 +333,17 @@ class MarkdownStore:
         ideas: list[Idea] = []
         ids: dict[str, Path] = {}
         names: dict[str, Path] = {}
+        self.problems: list[str] = []
         for status, _ in COLUMNS:
             column = self.vault / status
             if column.is_symlink():
                 raise StorageError(f"A coluna {status} se tornou um link simbólico.")
             for path in sorted(column.glob("*.md")):
-                idea = self._parse(path, status)
+                try:
+                    idea = self._parse(path, status)
+                except InvalidIdeaError as exc:
+                    self.problems.append(str(exc))
+                    continue
                 if idea.idea_id in ids:
                     raise CollisionError(
                         f"UUID duplicado em {ids[idea.idea_id].name} e {path.name}."
@@ -383,6 +393,8 @@ class MarkdownStore:
         self._refresh_index()
         target = self._target_path("entrada", title)
         self._assert_name_available(target)
+        if target.exists():
+            raise CollisionError(f"Já existe um arquivo chamado “{target.name}”.")
         idea_id = str(uuid.uuid4())
         now = self._now()
         data = self._serialize(idea_id, title, body or INITIAL_BODY, now, now)
@@ -411,6 +423,8 @@ class MarkdownStore:
             )
         target = self._target_path(status, title)
         self._assert_name_available(target, excluding_id=idea_id)
+        if target != current.path and target.exists() and not target.samefile(current.path):
+            raise CollisionError(f"Já existe um arquivo chamado “{target.name}”.")
         data = self._serialize(idea_id, title, body, current.created_at, self._now())
         self._validate_serialized_size(data)
         original = current.path.read_bytes()
@@ -578,3 +592,65 @@ class MarkdownStore:
             os.chmod(path, 0o600)
         except OSError as exc:
             raise StorageError(f"Não foi possível proteger as permissões de {path.name}.") from exc
+
+
+def adopt_external_changes(vault: Path, pending: list[str]) -> list[str]:
+    """Prepara edições feitas direto na pasta e devolve os caminhos que podem ir ao Git.
+
+    Arquivos inválidos ficam de fora, intactos. Um cartão válido com nome diferente
+    do título é renomeado, sem alterar o conteúdo.
+    """
+    columns = {key for key, _ in COLUMNS}
+    ideas: dict[str, Idea] = {}
+    ids: set[str] = set()
+    names: set[str] = set()
+    for status, _ in COLUMNS:
+        column = vault / status
+        if column.is_symlink():
+            return []
+        for path in sorted(column.glob("*.md")):
+            try:
+                idea = MarkdownStore._parse(path, status)
+            except StorageError:
+                continue
+            key = filename_key(path.name)
+            if idea.idea_id in ids or key in names:
+                return []
+            ids.add(idea.idea_id)
+            names.add(key)
+            ideas[f"{status}/{path.name}"] = idea
+
+    accepted: list[str] = []
+    deleted: list[str] = []
+    incomplete = False
+    for relative in pending:
+        parts = relative.split("/")
+        if len(parts) != 2 or parts[0] not in columns or not parts[1].endswith(".md"):
+            continue
+        path = vault / relative
+        if not path.exists() and not path.is_symlink():
+            deleted.append(relative)
+            continue
+        idea = ideas.get(relative)
+        if idea is None:
+            incomplete = True
+            continue
+        try:
+            target = path.with_name(title_filename(idea.title))
+        except StorageError:
+            incomplete = True
+            continue
+        if target != path:
+            key = filename_key(target.name)
+            taken = key in names and key != filename_key(path.name)
+            if taken or (target.exists() and not target.samefile(path)):
+                incomplete = True
+                continue
+            os.rename(path, target)
+            names.add(key)
+            accepted.append(relative)
+            relative = f"{parts[0]}/{target.name}"
+        os.chmod(target, 0o600)
+        accepted.append(relative)
+    # Um arquivo ainda inválido pode ser a nova versão de um cartão removido.
+    return accepted if incomplete else accepted + deleted

@@ -24,6 +24,8 @@ STATE_OFFLINE = "Offline"
 STATE_LOGIN = "Login necessário"
 STATE_CONFLICT = "Conflito precisa de atenção"
 STATE_ERROR = "Erro dados locais salvos"
+from .storage import adopt_external_changes
+
 EXPECTED_REPOSITORY = "Torugo76/biblioteca-de-ideias-cofre"
 OFFICIAL_ORIGINS = {
     "https://github.com/Torugo76/biblioteca-de-ideias-cofre",
@@ -219,6 +221,18 @@ class GitService:
     def has_any_changes(records: Iterable[str]) -> bool:
         return any(True for _ in records)
 
+    def pending_paths(self) -> list[str]:
+        result = self.run(
+            ("ls-files", "-z", "--modified", "--deleted", "--others", "--exclude-standard")
+        )
+        if result.returncode != 0:
+            return []
+        return list(dict.fromkeys(path for path in result.stdout.split("\0") if path))
+
+    @staticmethod
+    def has_tracked_changes(records: Iterable[str]) -> bool:
+        return any(not record.startswith("? ") for record in records)
+
     def fetch(self) -> CommandResult:
         with self._network_config_guard() as guard_error:
             if guard_error:
@@ -247,7 +261,7 @@ class GitService:
             if guard_error:
                 return CommandResult(4, "", guard_error)
             status, records = self.status_records()
-            if status.returncode != 0 or self.has_any_changes(records):
+            if status.returncode != 0 or self.has_tracked_changes(records):
                 return CommandResult(3, "", "alterações concorrentes preservadas")
             if self.has_lock_contention(ignore_config_locks=True):
                 return CommandResult(4, "", "repositório ocupado por outra operação Git")
@@ -260,7 +274,7 @@ class GitService:
             )
             final_status, final_records = self.status_records()
             if advanced.returncode == 0 and (
-                final_status.returncode != 0 or self.has_any_changes(final_records)
+                final_status.returncode != 0 or self.has_tracked_changes(final_records)
             ):
                 return CommandResult(3, "", "alterações concorrentes preservadas")
             return advanced
@@ -669,7 +683,15 @@ class SyncCoordinator(QObject):
         if fetched.returncode != 0:
             self._set_state(classify_failure(fetched))
             return
-        if records and self.service.has_any_changes(records):
+        if records:
+            if not self._commit_external_changes():
+                return
+            records, error = self._preflight()
+            if error:
+                self._set_state(error)
+                return
+        # Arquivos soltos não rastreados não impedem a sincronização.
+        if records and self.service.has_tracked_changes(records):
             self._set_state(STATE_LOCAL)
             return
         local = self.service.ref("HEAD")
@@ -690,6 +712,24 @@ class SyncCoordinator(QObject):
             self._set_state(STATE_SYNCED if pushed.returncode == 0 else classify_failure(pushed))
         else:
             self._record_divergence(local, remote)
+
+    def _commit_external_changes(self) -> bool:
+        """Registra edições feitas direto na pasta. Devolve False se o Git falhar."""
+        if self.conflict_manager.list_pending():
+            return True
+        paths = adopt_external_changes(self.service.repo, self.service.pending_paths())
+        if not paths:
+            return True
+        if self.service.add_exact(paths).returncode != 0:
+            self._set_state(STATE_ERROR)
+            return False
+        _, staged = self.service.staged_paths()
+        if staged and self.service.commit("ideia: alterações feitas na pasta").returncode != 0:
+            self.service.unstage_exact(staged)
+            self._set_state(STATE_ERROR)
+            return False
+        self.repositoryUpdated.emit()
+        return True
 
     def _save(self, paths: tuple[str, ...], message: str) -> None:
         self._set_state(STATE_SYNCING)

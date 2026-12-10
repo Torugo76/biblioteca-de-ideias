@@ -205,12 +205,19 @@ class Backend(QObject):
             self._auth_status = "GitHub CLI não autenticado"
         self.authStatusChanged.emit()
 
+    def _problem_notice(self) -> str:
+        problems = self._store.problems
+        if not problems:
+            return ""
+        extra = f" (e mais {len(problems) - 1})" if len(problems) > 1 else ""
+        return f"Arquivo fora do quadro — {problems[0]}{extra}"
+
     @Slot()
     def _reload_after_fast_forward(self) -> None:
         try:
             self._ideas = [idea.as_dict() for idea in self._store.list_ideas()]
             self.ideasChanged.emit()
-            self._set_notice("Cofre atualizado pelo Git.")
+            self._set_notice(self._problem_notice() or "Cofre atualizado pelo Git.")
         except StorageError as exc:
             self._set_notice(str(exc))
             self._sync_state = STATE_ERROR
@@ -224,7 +231,7 @@ class Backend(QObject):
         try:
             self._ideas = [idea.as_dict() for idea in self._store.list_ideas()]
             self.ideasChanged.emit()
-            self._set_notice("Cofre recarregado com segurança.")
+            self._set_notice(self._problem_notice() or "Cofre recarregado com segurança.")
         except StorageError as exc:
             self._set_notice(str(exc))
 
