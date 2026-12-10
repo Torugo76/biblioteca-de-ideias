@@ -476,6 +476,7 @@ Kirigami.ApplicationWindow {
             }
             MarkdownEditor {
                 id: editorBody
+                subject: editorTitle.text
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 placeholderText: "Escreva em Markdown..."

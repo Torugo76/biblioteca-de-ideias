@@ -69,6 +69,7 @@ Controls.Dialog {
         }
         MarkdownEditor {
             id: bodyField
+            subject: nameField.text
             Layout.fillWidth: true
             Layout.fillHeight: true
         }

@@ -9,12 +9,16 @@ ColumnLayout {
     id: editor
     property alias text: area.text
     property alias placeholderText: area.placeholderText
+    property string subject  // título do registro, usado na ajuda de IA
     // Com largura suficiente, texto e prévia ficam lado a lado.
     readonly property bool wide: width >= 840
     default property alias extraControls: extras.data
     spacing: Kirigami.Units.smallSpacing
 
-    function reset() { previewToggle.checked = false }
+    function reset() {
+        previewToggle.checked = false
+        copied.visible = false
+    }
 
     function prefixLine(prefix) {
         var start = area.text.lastIndexOf("\n", area.cursorPosition - 1) + 1
@@ -47,6 +51,24 @@ ColumnLayout {
         Tool { text: "Lista"; hint: "Ctrl+L"; onClicked: editor.prefixLine("- ") }
         Tool { text: "Checklist"; hint: "Ctrl+Shift+L"; onClicked: editor.prefixLine("- [ ] ") }
         Tool { text: "Negrito"; hint: "Ctrl+B"; onClicked: editor.bold() }
+        Tool {
+            text: "Ajuda de IA"
+            hint: "Copia o texto com um pedido, para você colar"
+            onClicked: aiMenu.open()
+            Controls.Menu {
+                id: aiMenu
+                Repeater {
+                    model: backend.aiPrompts
+                    delegate: Controls.MenuItem {
+                        required property var modelData
+                        text: modelData.titulo
+                        onTriggered: copied.visible =
+                            backend.copyForAI(modelData.chave, editor.subject, area.text)
+                    }
+                }
+            }
+        }
+        Controls.Label { id: copied; visible: false; text: "Copiado"; opacity: 0.7 }
         Controls.CheckBox {
             id: previewToggle
             visible: !editor.wide
