@@ -37,3 +37,12 @@
 - A árvore reconciliada é construída em índice temporário e validada antes de avançar o checkout; mudanças concorrentes abortam e preservam a recuperação.
 - Refs e snapshots não expiram automaticamente nesta versão. A limpeza é deliberadamente manual após conferência do push.
 
+# Fundação do workspace hierárquico
+
+- A árvore é Holding → Empresa → Projeto → Tarefa. Diretoria é um registro ligado e um filtro, não um nível.
+- Ideias continuam nas cinco colunas; serão promovidas a projeto, nunca convertidas sozinhas.
+- Cada tipo novo tem uma pasta plana; relações são por UUID. Os tipos são declarados só em `storage.py`.
+- Tarefas levam um sufixo do UUID no nome do arquivo, pois títulos se repetem entre projetos.
+- Campos desconhecidos do cabeçalho são sempre preservados.
+- `.formato` registra a versão do cofre; uma versão mais nova que a do aplicativo é recusada. Versões anteriores a esta não leem o marcador e precisam ser atualizadas antes do uso dos tipos novos.
+- Por enquanto o aplicativo é suportado somente em Linux/KDE.

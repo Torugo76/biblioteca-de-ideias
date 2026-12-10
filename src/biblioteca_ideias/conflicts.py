@@ -17,8 +17,8 @@ from .git_sync import (
     safe_subprocess_environment, sanitize_output,
 )
 from .storage import (
-    COLUMNS, COLUMN_KEYS, FRONT_MATTER, MAX_FILE_SIZE, MarkdownStore, StorageError,
-    filename_key, title_filename,
+    COLUMN_KEYS, FOLDERS, FORMAT_FILE, FRONT_MATTER, MAX_FILE_SIZE, MarkdownStore,
+    StorageError, extra_fields, filename_key, namespace, parse_format, record_filename,
 )
 
 
@@ -41,6 +41,16 @@ class SnapshotIdea:
         match = FRONT_MATTER.match(self.data.decode("utf-8"))
         assert match is not None
         return match.group(2).lstrip("\n").rstrip() + "\n"
+
+    @property
+    def extra(self) -> dict:
+        match = FRONT_MATTER.match(self.data.decode("utf-8"))
+        assert match is not None
+        return extra_fields(yaml.safe_load(match.group(1)))
+
+    @property
+    def review_lines(self) -> list[str]:
+        return [f"{key}: {value}" for key, value in self.extra.items()] + self.body.splitlines()
 
 
 class ConflictManager:
@@ -103,7 +113,7 @@ class ConflictManager:
         except ValueError as exc:
             raise ConflictError("Uma ideia no histórico possui UUID inválido.") from exc
         parts = Path(path).parts
-        if len(parts) != 2 or parts[0] not in COLUMN_KEYS or not path.endswith(".md"):
+        if len(parts) != 2 or parts[0] not in FOLDERS or not path.endswith(".md"):
             raise ConflictError("Uma ideia no histórico está fora das colunas permitidas.")
         return SnapshotIdea(
             idea_id=idea_id,
@@ -118,7 +128,7 @@ class ConflictManager:
     def _snapshot(self, commit: str) -> dict[str, SnapshotIdea]:
         paths = self._git_bytes(("ls-tree", "-r", "-z", "--name-only", commit, "--"))
         ideas: dict[str, SnapshotIdea] = {}
-        names: dict[str, str] = {}
+        names: dict[tuple[str, str], str] = {}
         for raw_path in paths.split(b"\0"):
             if not raw_path:
                 continue
@@ -126,15 +136,15 @@ class ConflictManager:
             parts = Path(path).parts
             if not path.endswith(".md"):
                 continue
-            if len(parts) != 2 or parts[0] not in COLUMN_KEYS:
+            if len(parts) != 2 or parts[0] not in FOLDERS:
                 raise ConflictError("O histórico contém Markdown fora das colunas permitidas.")
             data = self._git_bytes(("show", f"{commit}:{path}"))
             idea = self._parse_blob(path, data)
-            if title_filename(idea.title) != Path(path).name:
+            if record_filename(parts[0], idea.title, idea.idea_id) != Path(path).name:
                 raise ConflictError("O histórico contém nome de Markdown incompatível com o título.")
             if idea.idea_id in ideas:
                 raise ConflictError("O histórico contém UUID duplicado.")
-            name_key = filename_key(Path(path).name)
+            name_key = (namespace(parts[0]), filename_key(Path(path).name))
             if name_key in names:
                 raise ConflictError("O histórico contém nomes de ideia duplicados.")
             ideas[idea.idea_id] = idea
@@ -200,8 +210,8 @@ class ConflictManager:
                     snapshot_path = directory / f"{idea_id}.{label}.md"
                     snapshot_path.write_bytes(idea.data)
                     snapshot_path.chmod(0o600)
-            local_lines = local_idea.body.splitlines() if local_idea else ["[excluída localmente]"]
-            remote_lines = remote_idea.body.splitlines() if remote_idea else ["[excluída no GitHub]"]
+            local_lines = local_idea.review_lines if local_idea else ["[excluída localmente]"]
+            remote_lines = remote_idea.review_lines if remote_idea else ["[excluída no GitHub]"]
             diff = sanitize_output("\n".join(
                 difflib.unified_diff(local_lines, remote_lines, fromfile="Local", tofile="GitHub", lineterm="")
             ))[:4000]
@@ -297,20 +307,25 @@ class ConflictManager:
         if idea_id not in item_ids:
             raise ConflictError("A ideia não pertence a este conflito.")
         if action == "combined":
-            if not title.strip() or status not in COLUMN_KEYS:
-                raise ConflictError("Informe título e coluna para a versão combinada.")
-            title_filename(title)
             source = (
                 self._load_snapshot_idea(directory, idea_id, "local", manifest)
                 or self._load_snapshot_idea(directory, idea_id, "remote", manifest)
             )
             if source is None:
                 raise ConflictError("Não há versão para combinar.")
+            if source.status not in COLUMN_KEYS:  # empresa, projeto etc. não viram ideia
+                status = source.status
+            elif status not in COLUMN_KEYS:
+                status = ""
+            if not title.strip() or not status:
+                raise ConflictError("Informe título e coluna para a versão combinada.")
             candidate = MarkdownStore._serialize(
                 idea_id, title, body, source.created_at,
-                datetime.now().astimezone().isoformat(timespec="seconds"),
+                datetime.now().astimezone().isoformat(timespec="seconds"), source.extra,
             )
-            self._validate_result_bytes(candidate, f"{status}/{title_filename(title)}")
+            self._validate_result_bytes(
+                candidate, f"{status}/{record_filename(status, title, idea_id)}"
+            )
         choices = manifest.setdefault("choices", {})
         assert isinstance(choices, dict)
         previous_choice = choices.get(idea_id)
@@ -346,7 +361,9 @@ class ConflictManager:
                 f"A versão resultante excede o limite de {MAX_FILE_SIZE // (1024 * 1024)} MB."
             )
         idea = cls._parse_blob(path, data)
-        if not idea.title.strip() or title_filename(idea.title) != Path(path).name:
+        if not idea.title.strip() or record_filename(
+            idea.status, idea.title, idea.idea_id
+        ) != Path(path).name:
             raise ConflictError("A versão resultante possui título ou nome inválido.")
         return idea
 
@@ -408,11 +425,19 @@ class ConflictManager:
         # A base é lida para que corrupção em qualquer uma das três árvores seja
         # detectada; somente os lados finais precisam ser exatamente idênticos.
         del base_non_markdown
+        # A versão de formato pode existir só de um lado: vale a presente (ou a maior).
+        markers = [side.pop(FORMAT_FILE, None) for side in (local_non_markdown, remote_non_markdown)]
+        versions = {
+            entry: parse_format(self._git_bytes(("cat-file", "blob", entry[2])))
+            for entry in markers if entry is not None
+        }
         if local_non_markdown != remote_non_markdown:
             raise ConflictError(
                 "Arquivos auxiliares diferem entre a versão local e o GitHub; "
                 "a recuperação foi preservada para revisão manual."
             )
+        if versions:
+            local_non_markdown[FORMAT_FILE] = max(versions, key=versions.get)
         result: dict[str, SnapshotIdea] = dict(local_snapshot)
         choices = manifest["choices"]
         assert isinstance(choices, dict)
@@ -441,11 +466,11 @@ class ConflictManager:
                     copy_title = duplicate.title + " (GitHub)"
                     data = MarkdownStore._serialize(
                         copy_id, copy_title, duplicate.body, duplicate.created_at,
-                        copy_updated,
+                        copy_updated, duplicate.extra,
                     )
                     result[copy_id] = SnapshotIdea(
                         copy_id, copy_title, duplicate.created_at, copy_updated,
-                        duplicate.status, f"{duplicate.status}/{title_filename(copy_title)}", data,
+                        duplicate.status, f"{duplicate.status}/{record_filename(duplicate.status, copy_title, copy_id)}", data,
                     )
             else:
                 source = local_idea or remote_idea
@@ -456,34 +481,41 @@ class ConflictManager:
                 combined_updated = str(choice.get("updated_at") or "")
                 if not combined_updated:
                     raise ConflictError("A recuperação combinada possui data inválida.")
+                if source.status not in COLUMN_KEYS:
+                    status_name = source.status
                 data = MarkdownStore._serialize(
                     idea_id, title, str(choice["body"]), source.created_at,
-                    combined_updated,
+                    combined_updated, source.extra,
                 )
                 selected = SnapshotIdea(
                     idea_id, title, source.created_at, combined_updated, status_name,
-                    f"{status_name}/{title_filename(title)}", data,
+                    f"{status_name}/{record_filename(status_name, title, idea_id)}", data,
                 )
             if selected is None:
                 result.pop(idea_id, None)
             else:
-                canonical_path = f"{selected.status}/{title_filename(selected.title)}"
+                canonical_path = (
+                    f"{selected.status}/"
+                    f"{record_filename(selected.status, selected.title, selected.idea_id)}"
+                )
                 result[idea_id] = SnapshotIdea(
                     selected.idea_id, selected.title, selected.created_at, selected.updated_at,
                     selected.status, canonical_path, selected.data,
                 )
 
-        names: dict[str, str] = {}
+        names: dict[tuple[str, str], str] = {}
         validated_result: dict[str, SnapshotIdea] = {}
         for idea in result.values():
-            canonical_path = f"{idea.status}/{title_filename(idea.title)}"
+            canonical_path = (
+                f"{idea.status}/{record_filename(idea.status, idea.title, idea.idea_id)}"
+            )
             canonical_data = MarkdownStore._serialize(
-                idea.idea_id, idea.title, idea.body, idea.created_at, idea.updated_at,
+                idea.idea_id, idea.title, idea.body, idea.created_at, idea.updated_at, idea.extra,
             )
             validated = self._validate_result_bytes(canonical_data, canonical_path)
             if validated.idea_id != idea.idea_id or validated.status != idea.status:
                 raise ConflictError("A versão resultante não corresponde à ideia escolhida.")
-            key = filename_key(Path(validated.path).name)
+            key = (namespace(validated.status), filename_key(Path(validated.path).name))
             if key in names:
                 raise ConflictError("As escolhas produzem títulos duplicados. Renomeie uma versão combinada.")
             names[key] = validated.idea_id

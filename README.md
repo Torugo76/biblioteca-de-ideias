@@ -16,6 +16,8 @@ Aplicativo desktop para Fedora KDE que organiza ideias em um quadro Kanban e gra
 - estados claros para offline, autenticação, envio pendente e divergência;
 - resolução visual de divergências por ideia, com escolhas explícitas para manter a versão local, a versão do GitHub, ambas ou uma edição combinada;
 - edições feitas direto nas pastas do cofre entram no Git na sincronização (um cartão renomeado volta a usar o título como nome; arquivo inválido fica fora do quadro, com aviso, sem travar o resto);
+- campos extras no cabeçalho são preservados ao salvar e ao resolver conflitos;
+- o cofre já aceita, na sincronização, registros em `empresas/`, `projetos/`, `tarefas/`, `diretorias/`, `documentos/` e `decisoes/` (ainda sem tela), marcando a versão de formato em `.formato`;
 - gravação atômica com `QSaveFile`;
 - recusa de sobrescrita quando outro programa alterou o Markdown;
 - trava entre duas instâncias do aplicativo;

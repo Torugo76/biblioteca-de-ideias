@@ -7,7 +7,7 @@ import re
 import stat
 import unicodedata
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -23,6 +23,13 @@ COLUMNS: tuple[tuple[str, str], ...] = (
     ("arquivada", "Arquivada"),
 )
 COLUMN_KEYS = {key for key, _ in COLUMNS}
+# Único lugar onde os tipos de registro do cofre são declarados. As ideias vivem
+# nas colunas; os demais tipos, cada um em sua pasta plana.
+ENTITY_FOLDERS = ("empresas", "projetos", "tarefas", "diretorias", "documentos", "decisoes")
+FOLDERS = tuple(key for key, _ in COLUMNS) + ENTITY_FOLDERS
+KNOWN_FIELDS = ("id", "titulo", "criada_em", "atualizada_em")
+FORMAT_FILE = ".formato"
+FORMAT_VERSION = 2
 MAX_FILE_SIZE = 2 * 1024 * 1024
 MAX_FILENAME_BYTES = 240
 FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n?(.*)\Z", re.DOTALL)
@@ -116,6 +123,7 @@ class Idea:
     updated_at: str
     content_hash: str
     path: Path
+    extra: dict = field(default_factory=dict)
 
     @property
     def summary(self) -> str:
@@ -166,6 +174,41 @@ def filename_key(filename: str) -> str:
     return unicodedata.normalize("NFC", filename).casefold()
 
 
+def namespace(folder: str) -> str:
+    """Nomes de arquivo são únicos entre todas as colunas e, nos demais tipos, por pasta."""
+    return "ideia" if folder in COLUMN_KEYS else folder
+
+
+def record_filename(folder: str, title: str, record_id: str) -> str:
+    name = title_filename(title)
+    if folder == "tarefas":  # títulos de tarefa se repetem entre projetos
+        return f"{name[:-3]}--{record_id.replace('-', '')[:6]}.md"
+    return name
+
+
+def extra_fields(metadata: dict) -> dict:
+    return {key: value for key, value in metadata.items() if key not in KNOWN_FIELDS}
+
+
+def parse_format(data: bytes) -> int:
+    try:
+        version = int(data.decode("ascii").strip())
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise StorageError("A versão de formato do cofre é ilegível.") from exc
+    if version > FORMAT_VERSION:
+        raise StorageError(
+            "O cofre foi gravado por uma versão mais nova. Atualize a Biblioteca de Ideias."
+        )
+    return version
+
+
+def vault_format(vault: Path) -> int:
+    marker = vault / FORMAT_FILE
+    if marker.is_symlink():
+        raise StorageError("A versão de formato do cofre não pode ser um link simbólico.")
+    return parse_format(marker.read_bytes()) if marker.exists() else 1
+
+
 class MarkdownStore:
     def __init__(self, vault: Path, state_dir: Path | None = None):
         requested = Path(os.path.abspath(os.fspath(vault.expanduser())))
@@ -177,6 +220,7 @@ class MarkdownStore:
         self.vault = requested.resolve(strict=False)
         default_state = self.vault.parent / ".biblioteca-de-ideias-state"
         self.state_dir = (state_dir or default_state).expanduser().resolve(strict=False)
+        vault_format(self.vault)
         self._prepare_vault()
         enforce_private_tree(self.vault)
         self._prepare_state()
@@ -269,12 +313,14 @@ class MarkdownStore:
         return datetime.now().astimezone().isoformat(timespec="seconds")
 
     @staticmethod
-    def _serialize(idea_id: str, title: str, body: str, created_at: str, updated_at: str) -> bytes:
+    def _serialize(idea_id: str, title: str, body: str, created_at: str, updated_at: str,
+                   extra: dict | None = None) -> bytes:
         metadata = {
             "id": idea_id,
             "titulo": title,
             "criada_em": created_at,
             "atualizada_em": updated_at,
+            **extra_fields(extra or {}),
         }
         front = yaml.safe_dump(metadata, allow_unicode=True, sort_keys=False).rstrip()
         canonical_body = body.rstrip() + "\n"
@@ -327,6 +373,7 @@ class MarkdownStore:
             updated_at=meta["atualizada_em"],
             content_hash=cls._digest(data),
             path=path,
+            extra=extra_fields(meta),
         )
 
     def _scan(self) -> list[Idea]:
@@ -334,6 +381,7 @@ class MarkdownStore:
         ids: dict[str, Path] = {}
         names: dict[str, Path] = {}
         self.problems: list[str] = []
+        vault_format(self.vault)
         for status, _ in COLUMNS:
             column = self.vault / status
             if column.is_symlink():
@@ -425,7 +473,9 @@ class MarkdownStore:
         self._assert_name_available(target, excluding_id=idea_id)
         if target != current.path and target.exists() and not target.samefile(current.path):
             raise CollisionError(f"Já existe um arquivo chamado “{target.name}”.")
-        data = self._serialize(idea_id, title, body, current.created_at, self._now())
+        data = self._serialize(
+            idea_id, title, body, current.created_at, self._now(), current.extra,
+        )
         self._validate_serialized_size(data)
         original = current.path.read_bytes()
         self._write_journal(current.path, target, original)
@@ -600,11 +650,14 @@ def adopt_external_changes(vault: Path, pending: list[str]) -> list[str]:
     Arquivos inválidos ficam de fora, intactos. Um cartão válido com nome diferente
     do título é renomeado, sem alterar o conteúdo.
     """
-    columns = {key for key, _ in COLUMNS}
+    try:
+        current_format = vault_format(vault)
+    except StorageError:
+        return []
     ideas: dict[str, Idea] = {}
     ids: set[str] = set()
-    names: set[str] = set()
-    for status, _ in COLUMNS:
+    names: set[tuple[str, str]] = set()
+    for status in FOLDERS:
         column = vault / status
         if column.is_symlink():
             return []
@@ -613,7 +666,7 @@ def adopt_external_changes(vault: Path, pending: list[str]) -> list[str]:
                 idea = MarkdownStore._parse(path, status)
             except StorageError:
                 continue
-            key = filename_key(path.name)
+            key = (namespace(status), filename_key(path.name))
             if idea.idea_id in ids or key in names:
                 return []
             ids.add(idea.idea_id)
@@ -625,7 +678,7 @@ def adopt_external_changes(vault: Path, pending: list[str]) -> list[str]:
     incomplete = False
     for relative in pending:
         parts = relative.split("/")
-        if len(parts) != 2 or parts[0] not in columns or not parts[1].endswith(".md"):
+        if len(parts) != 2 or parts[0] not in FOLDERS or not parts[1].endswith(".md"):
             continue
         path = vault / relative
         if not path.exists() and not path.is_symlink():
@@ -636,13 +689,14 @@ def adopt_external_changes(vault: Path, pending: list[str]) -> list[str]:
             incomplete = True
             continue
         try:
-            target = path.with_name(title_filename(idea.title))
+            target = path.with_name(record_filename(parts[0], idea.title, idea.idea_id))
         except StorageError:
             incomplete = True
             continue
         if target != path:
-            key = filename_key(target.name)
-            taken = key in names and key != filename_key(path.name)
+            space = namespace(parts[0])
+            key = (space, filename_key(target.name))
+            taken = key in names and key != (space, filename_key(path.name))
             if taken or (target.exists() and not target.samefile(path)):
                 incomplete = True
                 continue
@@ -653,4 +707,11 @@ def adopt_external_changes(vault: Path, pending: list[str]) -> list[str]:
         os.chmod(target, 0o600)
         accepted.append(relative)
     # Um arquivo ainda inválido pode ser a nova versão de um cartão removido.
+    if current_format < FORMAT_VERSION and any(
+        relative.split("/")[0] in ENTITY_FOLDERS for relative in accepted
+    ):
+        marker = vault / FORMAT_FILE
+        marker.write_text(f"{FORMAT_VERSION}\n", encoding="ascii")
+        marker.chmod(0o600)
+        accepted.append(FORMAT_FILE)
     return accepted if incomplete else accepted + deleted
