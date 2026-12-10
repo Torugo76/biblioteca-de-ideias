@@ -155,6 +155,38 @@ class CompaniesTest(unittest.TestCase):
         self.assertEqual(self.backend.saveTask(
             "", "Outra", project, "a-fazer", "x\n", "", [], "inexistente"), "")
 
+    def record(self, record_id: str) -> dict:
+        everything = (self.backend.ideas + self.backend.companies + self.backend.projects
+                      + self.backend.tasks + self.backend.entries)
+        return next(item for item in everything if item["id"] == record_id)
+
+    def delete(self, record_id: str) -> bool:
+        return self.backend.deleteRecord(record_id, self.record(record_id)["hash"])
+
+    def test_company_and_project_are_only_deleted_when_empty(self) -> None:
+        company = self.company()
+        project = self.project(company)
+        task = self.task(project)
+        decision = self.entry("decisoes", "", project, "pendente")
+        self.assertTrue(self.backend.createIdea("Ideia", "texto", company))
+        idea = self.backend.ideas[0]["id"]
+        self.assertFalse(self.delete(company))
+        self.assertFalse(self.delete(project))
+        self.assertTrue(self.delete(task))
+        self.assertTrue(self.delete(decision))
+        self.assertTrue(self.delete(project))
+        self.assertFalse(self.delete(company))  # ainda há uma ideia ligada
+        self.assertTrue(self.delete(idea))
+        self.assertTrue(self.delete(company))
+        self.assertEqual(self.backend.companies, [])
+        self.assertEqual(list(self.vault.rglob("*.md")), [])
+
+    def test_stale_delete_is_refused(self) -> None:
+        company = self.company()
+        self.assertFalse(self.backend.deleteRecord(company, "velho"))
+        self.assertFalse(self.backend.deleteRecord("inexistente", ""))
+        self.assertEqual(len(self.backend.companies), 1)
+
     def test_screen_loads_without_qml_errors(self) -> None:
         # Em outro processo: a tela exige QGuiApplication, e os demais testes já
         # podem ter criado um QCoreApplication neste.

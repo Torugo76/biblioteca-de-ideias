@@ -6,6 +6,7 @@ import org.kde.kirigami as Kirigami
 // Uma janela para diretoria, decisão e documento.
 Controls.Dialog {
     id: dialog
+    signal deleteRequested(var item)
     property string kind: "documentos"
     property var entry: null
     property string companyId
@@ -66,6 +67,11 @@ Controls.Dialog {
             text: dialog.problem
         }
         RowLayout {
+            Controls.Button {
+                text: "Excluir"
+                visible: dialog.entry !== null
+                onClicked: dialog.deleteRequested(dialog.entry)
+            }
             Item { Layout.fillWidth: true }
             Controls.Button { text: "Cancelar"; onClicked: dialog.close() }
             Controls.Button {

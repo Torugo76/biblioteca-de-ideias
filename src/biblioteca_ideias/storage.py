@@ -638,6 +638,30 @@ class MarkdownStore:
             self._replace_file(current.path, target, data)
         return self._parse(target, folder)
 
+    def find(self, record_id: str) -> Idea | None:
+        """Procura uma ideia ou um registro de qualquer tipo."""
+        for idea in self.list_ideas():
+            if idea.idea_id == record_id:
+                return idea
+        for folder in ENTITY_FOLDERS:
+            for record in self.list_records(folder):
+                if record.idea_id == record_id:
+                    return record
+        return None
+
+    def delete(self, record_id: str, expected_hash: str) -> str:
+        """Apaga um arquivo e devolve o caminho relativo. O histórico Git o conserva."""
+        current = self.find(record_id)
+        if current is None:
+            raise StorageError("Registro não encontrado.")
+        if current.content_hash != expected_hash:
+            raise ExternalChangeError(
+                "O arquivo foi alterado por outro programa. Recarregue antes de excluir."
+            )
+        current.path.unlink()
+        self._refresh_index()
+        return current.path.relative_to(self.vault).as_posix()
+
     def mark_format(self) -> str:
         """Grava a versão de formato na primeira vez que o cofre usa um tipo novo."""
         if vault_format(self.vault) >= FORMAT_VERSION:

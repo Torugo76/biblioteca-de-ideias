@@ -526,6 +526,45 @@ class Backend(QObject):
             self._set_notice(str(exc))
             return False
 
+    @Slot(str, str, result=bool)
+    def deleteRecord(self, record_id: str, expected_hash: str) -> bool:
+        if self._store is None:
+            self._set_notice("O cofre ainda não está disponível.")
+            return False
+        try:
+            current = self._store.find(record_id)
+            if current is None:
+                raise StorageError("Registro não encontrado.")
+            self._refuse_if_used(current)
+            path = self._store.delete(record_id, expected_hash)
+            self.reload()
+            self._set_notice(f"“{current.title}” excluído.")
+            if self._sync is not None and self._integration_enabled:
+                self._sync.request_save((path,), f"excluir: {current.title}")
+            return True
+        except (OSError, StorageError) as exc:
+            self._set_notice(str(exc) if isinstance(exc, StorageError)
+                             else "Não foi possível excluir o arquivo.")
+            return False
+
+    def _refuse_if_used(self, record) -> None:
+        """Empresa e projeto só saem vazios, para nada ficar órfão sem aviso."""
+        field = {"empresas": "empresa", "projetos": "projeto"}.get(record.status)
+        if field is None:
+            return
+        inside = [item.title for folder in ENTRY_BODIES.keys() | {"projetos", "tarefas"}
+                  for item in self._store.list_records(folder)
+                  if item.extra.get(field) == record.idea_id]
+        if field == "empresa":
+            inside += [idea.title for idea in self._store.list_ideas()
+                       if idea.extra.get("empresa") == record.idea_id]
+        if inside:
+            names = ", ".join(sorted(inside)[:3]) + ("…" if len(inside) > 3 else "")
+            raise StorageError(
+                f"“{record.title}” ainda tem {len(inside)} item(ns) ligado(s): {names}. "
+                "Exclua ou desligue esses itens primeiro."
+            )
+
     @Slot()
     def syncNow(self) -> None:
         if not self._integration_enabled:

@@ -5,6 +5,7 @@ import org.kde.kirigami as Kirigami
 
 Controls.Dialog {
     id: dialog
+    signal deleteRequested(var item)
     property var company: null
     property string problem: ""
     signal saved(string companyId)
@@ -50,6 +51,11 @@ Controls.Dialog {
             text: dialog.problem
         }
         RowLayout {
+            Controls.Button {
+                text: "Excluir"
+                visible: dialog.company !== null
+                onClicked: dialog.deleteRequested(dialog.company)
+            }
             Item { Layout.fillWidth: true }
             Controls.Button { text: "Cancelar"; onClicked: dialog.close() }
             Controls.Button {

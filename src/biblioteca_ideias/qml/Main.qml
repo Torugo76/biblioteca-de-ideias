@@ -69,6 +69,29 @@ Kirigami.ApplicationWindow {
         entryDialog.openFor(kind, entry, companyId, projectId)
     }
 
+    // Pede confirmação e fecha a janela de origem só se a exclusão der certo.
+    function confirmDelete(item, sourceDialog) {
+        deleteDialog.item = item
+        deleteDialog.source = sourceDialog
+        deleteDialog.problem = ""
+        deleteDialog.open()
+    }
+
+    function performDelete() {
+        var item = deleteDialog.item
+        var project = projectById(item.id)
+        var parent = project && companyById(project.empresa) ? project.empresa : "visao"
+        var wasOpen = page === item.id
+        if (!backend.deleteRecord(item.id, item.hash)) {
+            deleteDialog.problem = backend.notice
+            return
+        }
+        if (wasOpen) page = parent
+        if (deleteDialog.source === editorDialog) editorDialog.dirty = false
+        deleteDialog.source.close()
+        deleteDialog.close()
+    }
+
     function taskState(task) {
         // Estado desconhecido (editado à mão) aparece em "A fazer".
         return backend.taskStates.some(function(s) { return s.chave === task.estado }) ? task.estado : "a-fazer"
@@ -463,6 +486,11 @@ Kirigami.ApplicationWindow {
             }
             RowLayout {
                 Layout.fillWidth: true
+                Controls.Button {
+                    text: "Excluir"
+                    visible: root.selectedIdea.id !== undefined
+                    onClicked: root.confirmDelete(root.selectedIdea, editorDialog)
+                }
                 Controls.Label {
                     id: editorHint
                     color: Kirigami.Theme.negativeTextColor
@@ -507,6 +535,7 @@ Kirigami.ApplicationWindow {
 
     CompanyDialog {
         id: companyDialog
+        onDeleteRequested: function(item) { root.confirmDelete(item, companyDialog) }
         anchors.centerIn: parent
         width: Math.min(1100, root.width - 48)
         height: Math.min(640, root.height - 48)
@@ -515,6 +544,7 @@ Kirigami.ApplicationWindow {
 
     ProjectDialog {
         id: projectDialog
+        onDeleteRequested: function(item) { root.confirmDelete(item, projectDialog) }
         anchors.centerIn: parent
         width: Math.min(1100, root.width - 48)
         height: Math.min(640, root.height - 48)
@@ -523,6 +553,7 @@ Kirigami.ApplicationWindow {
 
     TaskDialog {
         id: taskDialog
+        onDeleteRequested: function(item) { root.confirmDelete(item, taskDialog) }
         anchors.centerIn: parent
         width: Math.min(1100, root.width - 48)
         height: Math.min(720, root.height - 48)
@@ -530,9 +561,42 @@ Kirigami.ApplicationWindow {
 
     EntryDialog {
         id: entryDialog
+        onDeleteRequested: function(item) { root.confirmDelete(item, entryDialog) }
         anchors.centerIn: parent
         width: Math.min(1100, root.width - 48)
         height: Math.min(720, root.height - 48)
+    }
+
+    Controls.Dialog {
+        id: deleteDialog
+        property var item: null
+        property var source: null
+        property string problem: ""
+        title: "Excluir?"
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(520, root.width - 48)
+        contentItem: ColumnLayout {
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: deleteDialog.item
+                    ? "“" + deleteDialog.item.titulo + "” sairá do aplicativo. O histórico do Git guarda uma cópia."
+                    : ""
+            }
+            Controls.Label {
+                visible: deleteDialog.problem !== ""
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: Kirigami.Theme.negativeTextColor
+                text: deleteDialog.problem
+            }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Controls.Button { text: "Cancelar"; onClicked: deleteDialog.close() }
+                Controls.Button { text: "Excluir"; onClicked: root.performDelete() }
+            }
+        }
     }
 
     Controls.Dialog {
