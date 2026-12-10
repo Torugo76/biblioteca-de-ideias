@@ -9,6 +9,7 @@ import re
 from PySide6.QtCore import QObject, Property, QLockFile, QStandardPaths, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
+from . import __version__
 from .storage import (
     COLUMNS, COMPANY_BODY, COMPANY_STATES, INITIAL_BODY, PROJECT_BODY, PROJECT_STATES,
     TASK_BODY, TASK_STATES,
@@ -324,6 +325,10 @@ class Backend(QObject):
             )
             return False
 
+    @Property(str, constant=True)
+    def version(self) -> str:
+        return __version__
+
     @Property("QVariantList", constant=True)
     def columns(self) -> list[dict[str, str]]:
         return [{"chave": key, "titulo": title} for key, title in COLUMNS]
@@ -409,14 +414,18 @@ class Backend(QObject):
 
     @Slot(str, str, result=bool)
     @Slot(str, str, str, result=bool)
-    def createIdea(self, title: str, body: str, company: str = "") -> bool:
+    @Slot(str, str, str, str, result=bool)
+    def createIdea(self, title: str, body: str, company: str = "",
+                   status: str = "entrada") -> bool:
         if self._store is None:
             self._set_notice("O cofre ainda não está disponível.")
             return False
         try:
-            created = self._store.create(title, body, {"empresa": company} if company else None)
+            created = self._store.create(
+                title, body, {"empresa": company} if company else None, status,
+            )
             self.reload()
-            self._set_notice("Ideia criada em Entrada.")
+            self._set_notice(f"Ideia criada em {dict(COLUMNS)[status]}.")
             relative = created.path.relative_to(self._store.vault).as_posix()
             if self._sync is not None and self._integration_enabled:
                 self._sync.request_save((relative,), f"ideia: criar {created.title}")
@@ -570,7 +579,9 @@ class Backend(QObject):
             if match and normalized_reference(match.group(1)) in image_references:
                 continue
             safe_lines.append(line)
-        return html.escape("".join(safe_lines), quote=False)
+        # O Qt desenha torto um checklist vazio; só a prévia usa o quadrado.
+        shown = re.sub(r"(?m)^([ \t]*[-*+]) \[ \][ \t]*$", "\\1 ☐", "".join(safe_lines))
+        return html.escape(shown, quote=False)
 
     @Slot()
     def copyVaultPath(self) -> None:

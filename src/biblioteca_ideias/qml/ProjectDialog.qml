@@ -19,6 +19,7 @@ Controls.Dialog {
 
     function fill(name, companyId, state, body) {
         problem = ""
+        bodyField.reset()
         nameField.text = name
         bodyField.text = body
         var index = companyCombo.model.findIndex(function(c) { return c.id === companyId })
@@ -65,10 +66,10 @@ Controls.Dialog {
                 textRole: "titulo"
             }
         }
-        Controls.ScrollView {
+        MarkdownEditor {
+            id: bodyField
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Controls.TextArea { id: bodyField; wrapMode: TextEdit.Wrap; selectByMouse: true }
         }
         Controls.Label {
             visible: dialog.problem !== ""
@@ -81,8 +82,16 @@ Controls.Dialog {
             Item { Layout.fillWidth: true }
             Controls.Button { text: "Cancelar"; onClicked: dialog.close() }
             Controls.Button {
+                id: saveButton
                 text: "Salvar"
                 highlighted: true
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: "Ctrl+S"
+                Shortcut {
+                    sequences: [StandardKey.Save]
+                    enabled: dialog.visible
+                    onActivated: saveButton.clicked()
+                }
                 onClicked: {
                     var companyId = companyCombo.currentIndex > 0
                         ? companyCombo.model[companyCombo.currentIndex].id : dialog.missingCompany

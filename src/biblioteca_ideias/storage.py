@@ -499,11 +499,12 @@ class MarkdownStore:
             if idea.idea_id != excluding_id and filename_key(idea.path.name) == wanted:
                 raise CollisionError(f"Já existe uma ideia chamada “{target.stem}”.")
 
-    def create(self, title: str, body: str, extra: dict | None = None) -> Idea:
+    def create(self, title: str, body: str, extra: dict | None = None,
+               status: str = "entrada") -> Idea:
         if not title.strip():
             raise StorageError("Informe um título.")
         self._refresh_index()
-        target = self._target_path("entrada", title)
+        target = self._target_path(status, title)
         self._assert_name_available(target)
         if target.exists():
             raise CollisionError(f"Já existe um arquivo chamado “{target.name}”.")

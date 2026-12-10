@@ -21,6 +21,7 @@ Controls.Dialog {
     function openFor(item, project) {
         task = item
         problem = ""
+        bodyField.reset()
         projectId = item ? item.projeto : project
         blockers = item ? item.bloqueada_por.slice() : []
         nameField.text = item ? item.titulo : ""
@@ -43,10 +44,10 @@ Controls.Dialog {
                 textRole: "titulo"
             }
         }
-        Controls.ScrollView {
+        MarkdownEditor {
+            id: bodyField
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Controls.TextArea { id: bodyField; wrapMode: TextEdit.Wrap; selectByMouse: true }
         }
         Controls.Label { visible: dialog.candidates.length > 0; text: "Depende de" }
         Controls.ScrollView {
@@ -82,8 +83,16 @@ Controls.Dialog {
             Item { Layout.fillWidth: true }
             Controls.Button { text: "Cancelar"; onClicked: dialog.close() }
             Controls.Button {
+                id: saveButton
                 text: "Salvar"
                 highlighted: true
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: "Ctrl+S"
+                Shortcut {
+                    sequences: [StandardKey.Save]
+                    enabled: dialog.visible
+                    onActivated: saveButton.clicked()
+                }
                 onClicked: {
                     var id = backend.saveTask(
                         dialog.task ? dialog.task.id : "", nameField.text, dialog.projectId,

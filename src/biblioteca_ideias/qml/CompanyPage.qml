@@ -76,7 +76,7 @@ ColumnLayout {
                     Kirigami.Heading { level: 2; text: "Ideias desta empresa"; Layout.fillWidth: true }
                     Controls.Button {
                         text: "Nova ideia aqui"
-                        onClicked: page.app.openNewIdea(page.company.id)
+                        onClicked: page.app.openNewIdea(page.company.id, "entrada")
                     }
                 }
                 Controls.Label {

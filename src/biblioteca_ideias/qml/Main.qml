@@ -85,8 +85,12 @@ Kirigami.ApplicationWindow {
         return found ? found.titulo : "Sem estado"
     }
 
-    function openNewIdea(companyId) {
+    function openNewIdea(companyId, status) {
         openEditor(null)
+        statusCombo.currentIndex = Math.max(0, backend.columns.findIndex(
+            function(c) { return c.chave === status }))
+        editorDialog.dirty = false
+        Qt.callLater(function() { editorDialog.dirty = false })
         companyCombo.select(companyId)
     }
 
@@ -108,7 +112,7 @@ Kirigami.ApplicationWindow {
         statusCombo.currentIndex = idea && idea.id
             ? backend.columns.findIndex(function(c) { return c.chave === idea.status }) : 0
         companyCombo.select(idea && idea.id ? idea.empresa : "")
-        editorTabs.currentIndex = 0
+        editorBody.reset()
         editorHint.text = ""
         editorDialog.open()
         Qt.callLater(function() {
@@ -130,6 +134,13 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Shortcut {
+        sequences: [StandardKey.New]
+        enabled: backend.ready && !editorDialog.visible && !companyDialog.visible
+                 && !projectDialog.visible && !taskDialog.visible
+        onActivated: root.openNewIdea(root.contextCompany(), "entrada")
+    }
+
     header: Controls.ToolBar {
         RowLayout {
             anchors.fill: parent
@@ -137,6 +148,7 @@ Kirigami.ApplicationWindow {
             anchors.rightMargin: Kirigami.Units.largeSpacing
             spacing: Kirigami.Units.smallSpacing
             Controls.Label { text: "Biblioteca de Ideias"; font.bold: true; font.pixelSize: 20 }
+            Controls.Label { text: "v" + backend.version; opacity: 0.6; visible: root.width >= 960 }
             Item { Layout.fillWidth: true }
             Controls.Label {
                 text: backend.syncStatus
@@ -160,12 +172,17 @@ Kirigami.ApplicationWindow {
             }
             Controls.Button { text: "Configurações"; onClicked: settingsDialog.open() }
             Controls.Button { text: "Recarregar"; enabled: backend.ready; onClicked: backend.reload() }
-            Controls.Button { text: "Nova empresa"; enabled: backend.ready; onClicked: companyDialog.openFor(null) }
+            Controls.Button {
+                text: "Nova empresa"
+                visible: root.width >= 960  // em janela estreita, use o + da lateral
+                enabled: backend.ready
+                onClicked: companyDialog.openFor(null)
+            }
             Controls.Button {
                 text: "Nova ideia"
                 enabled: backend.ready
                 highlighted: true
-                onClicked: root.openNewIdea(root.contextCompany())
+                onClicked: root.openNewIdea(root.contextCompany(), "entrada")
             }
         }
     }
@@ -280,6 +297,14 @@ Kirigami.ApplicationWindow {
                                     Layout.minimumWidth: 24
                                     color: Kirigami.Theme.disabledTextColor
                                 }
+                                Controls.ToolButton {
+                                    text: "+"
+                                    enabled: backend.ready
+                                    Accessible.name: "Nova ideia em " + columnCard.modelData.titulo
+                                    Controls.ToolTip.visible: hovered
+                                    Controls.ToolTip.text: Accessible.name
+                                    onClicked: root.openNewIdea("", columnCard.modelData.chave)
+                                }
                             }
 
                             Controls.ScrollView {
@@ -342,7 +367,7 @@ Kirigami.ApplicationWindow {
         modal: true
         closePolicy: Controls.Popup.NoAutoClose
         anchors.centerIn: parent
-        width: Math.max(680, root.width * 0.78)
+        width: Math.min(root.width - 32, Math.max(720, root.width * 0.78))
         height: Math.max(500, root.height * 0.78)
 
         contentItem: ColumnLayout {
@@ -355,23 +380,13 @@ Kirigami.ApplicationWindow {
                 font.bold: true
                 onTextChanged: if (editorDialog.visible && !editorDialog.loading) editorDialog.dirty = true
             }
-            RowLayout {
+            MarkdownEditor {
+                id: editorBody
                 Layout.fillWidth: true
-                Controls.ToolButton { text: "Título"; onClicked: editorBody.insert(editorBody.cursorPosition, "\n## ") }
-                Controls.ToolButton { text: "Lista"; onClicked: editorBody.insert(editorBody.cursorPosition, "\n- ") }
-                Controls.ToolButton { text: "Checklist"; onClicked: editorBody.insert(editorBody.cursorPosition, "\n- [ ] ") }
-                Controls.ToolButton {
-                    text: "Negrito"
-                    onClicked: {
-                        var start = editorBody.selectionStart
-                        var end = editorBody.selectionEnd
-                        var selected = editorBody.selectedText
-                        editorBody.remove(start, end)
-                        editorBody.insert(start, "**" + selected + "**")
-                        editorBody.select(start + 2, start + 2 + selected.length)
-                    }
-                }
-                Item { Layout.fillWidth: true }
+                Layout.fillHeight: true
+                placeholderText: "Escreva em Markdown..."
+                onTextChanged: if (editorDialog.visible && !editorDialog.loading) editorDialog.dirty = true
+
                 Controls.Button {
                     id: promoteButton
                     readonly property var project: root.selectedIdea.id
@@ -416,40 +431,7 @@ Kirigami.ApplicationWindow {
                     Layout.preferredWidth: 180
                     model: backend.columns
                     textRole: "titulo"
-                    enabled: root.selectedIdea.id !== undefined
                     onCurrentIndexChanged: if (editorDialog.visible && !editorDialog.loading) editorDialog.dirty = true
-                }
-            }
-            Controls.TabBar {
-                id: editorTabs
-                Layout.fillWidth: true
-                Controls.TabButton { text: "Escrever" }
-                Controls.TabButton { text: "Pré-visualizar" }
-            }
-            StackLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                currentIndex: editorTabs.currentIndex
-                Controls.ScrollView {
-                    Controls.TextArea {
-                        id: editorBody
-                        wrapMode: TextEdit.Wrap
-                        selectByMouse: true
-                        placeholderText: "Escreva em Markdown..."
-                        onTextChanged: if (editorDialog.visible && !editorDialog.loading) editorDialog.dirty = true
-                    }
-                }
-                Controls.ScrollView {
-                    TextEdit {
-                        width: parent.width
-                        text: backend.safePreviewMarkdown(editorBody.text)
-                        textFormat: TextEdit.MarkdownText
-                        readOnly: true
-                        selectByMouse: true
-                        wrapMode: TextEdit.Wrap
-                        color: Kirigami.Theme.textColor
-                        onLinkActivated: function(link) { /* prévia passiva */ }
-                    }
                 }
             }
             RowLayout {
@@ -465,8 +447,16 @@ Kirigami.ApplicationWindow {
                 }
                 Controls.Button { text: "Cancelar"; onClicked: root.requestEditorClose() }
                 Controls.Button {
+                    id: saveIdeaButton
                     text: "Salvar"
                     highlighted: true
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: "Ctrl+S"
+                    Shortcut {
+                        sequences: [StandardKey.Save]
+                        enabled: editorDialog.visible && !discardDialog.visible
+                        onActivated: saveIdeaButton.clicked()
+                    }
                     onClicked: {
                         var saved = false
                         if (root.selectedIdea.id) {
@@ -475,7 +465,8 @@ Kirigami.ApplicationWindow {
                                                      editorBody.text, newStatus,
                                                      root.selectedIdea.hash, companyCombo.value())
                         } else {
-                            saved = backend.createIdea(editorTitle.text, editorBody.text, companyCombo.value())
+                            saved = backend.createIdea(editorTitle.text, editorBody.text, companyCombo.value(),
+                                                       backend.columns[statusCombo.currentIndex].chave)
                         }
                         if (saved) {
                             editorDialog.dirty = false
@@ -490,7 +481,7 @@ Kirigami.ApplicationWindow {
     CompanyDialog {
         id: companyDialog
         anchors.centerIn: parent
-        width: Math.min(760, root.width - 48)
+        width: Math.min(1100, root.width - 48)
         height: Math.min(640, root.height - 48)
         onSaved: function(companyId) { root.page = companyId }
     }
@@ -498,7 +489,7 @@ Kirigami.ApplicationWindow {
     ProjectDialog {
         id: projectDialog
         anchors.centerIn: parent
-        width: Math.min(760, root.width - 48)
+        width: Math.min(1100, root.width - 48)
         height: Math.min(640, root.height - 48)
         onSaved: function(projectId) { root.page = projectId }
     }
@@ -506,8 +497,8 @@ Kirigami.ApplicationWindow {
     TaskDialog {
         id: taskDialog
         anchors.centerIn: parent
-        width: Math.min(720, root.width - 48)
-        height: Math.min(640, root.height - 48)
+        width: Math.min(1100, root.width - 48)
+        height: Math.min(720, root.height - 48)
     }
 
     Controls.Dialog {

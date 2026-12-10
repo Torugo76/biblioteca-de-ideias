@@ -8,6 +8,7 @@ from PySide6.QtCore import QCoreApplication, QStandardPaths, QUrl
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 
+from . import __version__
 from .backend import APP_ID, Backend
 from .storage import StorageError
 
@@ -15,7 +16,7 @@ from .storage import StorageError
 def main() -> int:
     QCoreApplication.setOrganizationName("Torugo")
     QCoreApplication.setApplicationName("Biblioteca de Ideias")
-    QCoreApplication.setApplicationVersion("0.5.0")
+    QCoreApplication.setApplicationVersion(__version__)
     QGuiApplication.setDesktopFileName(APP_ID)
 
     app = QGuiApplication(sys.argv)

@@ -16,6 +16,7 @@ Controls.Dialog {
     function openFor(item) {
         company = item
         problem = ""
+        bodyField.reset()
         nameField.text = item ? item.titulo : ""
         bodyField.text = item ? item.corpo : backend.companyBody
         var index = item ? backend.companyStates.findIndex(function(s) { return s.chave === item.estado }) : 0
@@ -36,10 +37,10 @@ Controls.Dialog {
                 textRole: "titulo"
             }
         }
-        Controls.ScrollView {
+        MarkdownEditor {
+            id: bodyField
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Controls.TextArea { id: bodyField; wrapMode: TextEdit.Wrap; selectByMouse: true }
         }
         Controls.Label {
             visible: dialog.problem !== ""
@@ -52,8 +53,16 @@ Controls.Dialog {
             Item { Layout.fillWidth: true }
             Controls.Button { text: "Cancelar"; onClicked: dialog.close() }
             Controls.Button {
+                id: saveButton
                 text: "Salvar"
                 highlighted: true
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: "Ctrl+S"
+                Shortcut {
+                    sequences: [StandardKey.Save]
+                    enabled: dialog.visible
+                    onActivated: saveButton.clicked()
+                }
                 onClicked: {
                     var id = backend.saveCompany(
                         dialog.company ? dialog.company.id : "", nameField.text,
