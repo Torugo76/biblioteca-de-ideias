@@ -44,6 +44,13 @@ ColumnLayout {
                 width: summary.availableWidth
                 spacing: Kirigami.Units.largeSpacing
 
+                OriginSection {
+                    Layout.fillWidth: true
+                    app: page.app
+                    record: page.company
+                    showText: true
+                }
+
                 TextEdit {
                     Layout.fillWidth: true
                     text: page.company ? backend.safePreviewMarkdown(page.company.corpo) : ""
@@ -53,6 +60,7 @@ ColumnLayout {
                     selectByMouse: true
                     color: Kirigami.Theme.textColor
                 }
+
 
                 RowLayout {
                     Layout.fillWidth: true

@@ -21,7 +21,7 @@ Controls.Pane {
         spacing: Kirigami.Units.smallSpacing
 
         Entry { text: "Visão geral"; target: "visao" }
-        Entry { text: "Ideias  (" + backend.ideaCount + ")"; target: "ideias" }
+        Entry { text: "Ideias  (" + sidebar.app.funnelIdeas.length + ")"; target: "ideias" }
 
         RowLayout {
             Layout.fillWidth: true

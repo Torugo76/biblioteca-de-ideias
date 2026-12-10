@@ -7,7 +7,7 @@ Aplicativo desktop para Fedora KDE que organiza ideias em um quadro Kanban e gra
 - interface em português com Kirigami;
 - colunas Entrada, Avaliando, Planejada, Em andamento e Arquivada;
 - barra lateral com Visão geral, Ideias e Empresas; página de cada empresa e ligação de ideias a ela;
-- projetos dentro das empresas e promoção de ideia a projeto (a ideia permanece como está);
+- projetos dentro das empresas; uma ideia pode virar empresa (esboço inicial) ou projeto, e então sai do funil sem mudar de arquivo;
 - tarefas por projeto, com dependências e quadro do projeto ou da empresa (arrastar ou menu ⋯);
 - diretorias por empresa (filtro no quadro), decisões e documentos por empresa ou projeto;
 - criação, edição e movimentação de ideias;

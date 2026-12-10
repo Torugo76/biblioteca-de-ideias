@@ -32,10 +32,26 @@ Controls.Dialog {
         stateCombo.currentIndex = Math.max(0, backend.decisionStates.findIndex(
             function(s) { return item && s.chave === item.estado }))
         open()
+        original = snapshot()
         nameField.forceActiveFocus()
     }
 
+    // Esc e Cancelar só descartam texto depois de confirmar.
+    property string original
+    function snapshot() {
+        return JSON.stringify([nameField.text, ownerField.text, stateCombo.currentIndex, bodyField.text])
+    }
+    function requestClose() {
+        if (snapshot() === original) close()
+        else discard.open()
+    }
+    DiscardDialog {
+        id: discard
+        onDiscarded: { close(); dialog.close() }
+    }
+
     contentItem: ColumnLayout {
+        Keys.onEscapePressed: dialog.requestClose()
         spacing: Kirigami.Units.smallSpacing
         Controls.TextField { id: nameField; Layout.fillWidth: true; placeholderText: "Nome" }
         Controls.TextField {
@@ -74,7 +90,7 @@ Controls.Dialog {
                 onClicked: dialog.deleteRequested(dialog.entry)
             }
             Item { Layout.fillWidth: true }
-            Controls.Button { text: "Cancelar"; onClicked: dialog.close() }
+            Controls.Button { text: "Cancelar"; onClicked: dialog.requestClose() }
             Controls.Button {
                 id: saveButton
                 text: "Salvar"

@@ -211,6 +211,26 @@ class CompaniesTest(unittest.TestCase):
         self.assertIn("nova", self.backend.ideas[0]["corpo"])
         self.assertEqual(len(self.backend.deleted), 1)
 
+    def test_idea_becomes_company_and_links_to_existing_one(self) -> None:
+        self.assertTrue(self.backend.createIdea("Ideia", "texto"))
+        idea = self.backend.ideas[0]
+        company = self.backend.saveCompany("", "Mimo", "ideia", "x", "", idea["id"])
+        self.assertTrue(company)
+        self.assertEqual(self.backend.companies[0]["ideia_origem"], idea["id"])
+        self.assertEqual(self.backend.ideas[0]["hash"], idea["hash"])
+        self.assertEqual(self.backend.saveCompany("", "Outra", "ideia", "x", "", idea["id"]), "")
+        # A mesma ideia ainda pode originar um projeto.
+        self.assertTrue(self.project(company, "App", idea["id"]))
+        other = self.company("Beta")
+        item = self.record(other)
+        self.assertFalse(self.backend.linkOrigin(other, idea["id"], item["hash"]))
+        self.assertTrue(self.backend.createIdea("Segunda", "texto"))
+        second = next(i for i in self.backend.ideas if i["titulo"] == "Segunda")
+        self.assertTrue(self.backend.linkOrigin(other, second["id"], item["hash"]))
+        self.assertEqual(self.record(other)["corpo"], item["corpo"])
+        self.assertFalse(self.backend.linkOrigin(
+            other, second["id"], self.record(other)["hash"]))
+
     def test_screen_loads_without_qml_errors(self) -> None:
         # Em outro processo: a tela exige QGuiApplication, e os demais testes já
         # podem ter criado um QCoreApplication neste.

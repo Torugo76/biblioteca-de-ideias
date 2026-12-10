@@ -46,7 +46,8 @@
 - Diretorias pertencem à empresa. Decisões e documentos de projeto guardam só o projeto; a empresa vem dele.
 - Exceto empresas, todo registro leva sufixo do UUID no nome do arquivo.
 - "Bloqueada" não é estado gravado: é calculada pelas dependências ainda não concluídas.
-- Promover uma ideia só cria o projeto, com `ideia_origem`; a ideia não é alterada, logo não há estado intermediário.
+- Promover uma ideia só cria a empresa ou o projeto, com `ideia_origem`; a ideia não é alterada, logo não há estado intermediário.
+- Ideia promovida some do funil (calculado, não gravado). Pode originar uma empresa e um projeto.
 - Campos desconhecidos do cabeçalho são sempre preservados.
 - `.formato` registra a versão do cofre; uma versão mais nova que a do aplicativo é recusada. Versões anteriores a esta não leem o marcador e precisam ser atualizadas antes do uso dos tipos novos.
 - Por enquanto o aplicativo é suportado somente em Linux/KDE.

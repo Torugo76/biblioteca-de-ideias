@@ -12,10 +12,12 @@ Controls.Dialog {
 
     modal: true
     closePolicy: Controls.Popup.NoAutoClose
-    title: company ? "Editar empresa" : "Nova empresa"
+    property string sourceIdea: ""
+    title: company ? "Editar empresa" : sourceIdea ? "Ideia vira empresa" : "Nova empresa"
 
     function openFor(item) {
         company = item
+        sourceIdea = ""
         problem = ""
         bodyField.reset()
         nameField.text = item ? item.titulo : ""
@@ -23,10 +25,36 @@ Controls.Dialog {
         var index = item ? backend.companyStates.findIndex(function(s) { return s.chave === item.estado }) : 0
         stateCombo.currentIndex = Math.max(0, index)
         open()
+        original = snapshot()
         nameField.forceActiveFocus()
     }
 
+    // O texto completo continua na ideia, exibida como esboço inicial da empresa.
+    function openFromIdea(idea) {
+        openFor(null)
+        sourceIdea = idea.id
+        nameField.text = idea.titulo
+        bodyField.text = backend.companyBody.replace(
+            "## O que é\n\n", "## O que é\n\n" + idea.resumo + "\n")
+        original = snapshot()
+    }
+
+    // Esc e Cancelar só descartam texto depois de confirmar.
+    property string original
+    function snapshot() {
+        return JSON.stringify([nameField.text, stateCombo.currentIndex, bodyField.text])
+    }
+    function requestClose() {
+        if (snapshot() === original) close()
+        else discard.open()
+    }
+    DiscardDialog {
+        id: discard
+        onDiscarded: { close(); dialog.close() }
+    }
+
     contentItem: ColumnLayout {
+        Keys.onEscapePressed: dialog.requestClose()
         spacing: Kirigami.Units.smallSpacing
         Controls.TextField { id: nameField; Layout.fillWidth: true; placeholderText: "Nome da empresa" }
         RowLayout {
@@ -58,7 +86,7 @@ Controls.Dialog {
                 onClicked: dialog.deleteRequested(dialog.company)
             }
             Item { Layout.fillWidth: true }
-            Controls.Button { text: "Cancelar"; onClicked: dialog.close() }
+            Controls.Button { text: "Cancelar"; onClicked: dialog.requestClose() }
             Controls.Button {
                 id: saveButton
                 text: "Salvar"
@@ -74,7 +102,7 @@ Controls.Dialog {
                     var id = backend.saveCompany(
                         dialog.company ? dialog.company.id : "", nameField.text,
                         backend.companyStates[stateCombo.currentIndex].chave, bodyField.text,
-                        dialog.company ? dialog.company.hash : "")
+                        dialog.company ? dialog.company.hash : "", dialog.sourceIdea)
                     if (id === "") {
                         dialog.problem = backend.notice
                     } else {

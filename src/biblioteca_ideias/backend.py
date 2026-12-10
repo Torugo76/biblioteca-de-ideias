@@ -207,17 +207,49 @@ class Backend(QObject):
             self._sync.request_save(tuple(paths), f"{label}: salvar {saved.title}")
         return saved.idea_id
 
+    def _origin_field(self, folder: str, label: str, source_idea: str) -> dict[str, str]:
+        """Cada ideia dá origem a no máximo uma empresa e um projeto; ela não é alterada."""
+        if source_idea not in {idea.idea_id for idea in self._store.list_ideas()}:
+            raise StorageError("A ideia de origem não foi encontrada.")
+        if any(item.extra.get("ideia_origem") == source_idea
+               for item in self._store.list_records(folder)):
+            raise StorageError(f"Essa ideia já virou {label}.")
+        return {"ideia_origem": source_idea}
+
+    @Slot(str, str, str, result=bool)
+    def linkOrigin(self, record_id: str, idea_id: str, expected_hash: str) -> bool:
+        """Liga uma ideia existente a uma empresa ou projeto já criado."""
+        if self._store is None:
+            return False
+        try:
+            record = self._store.find(record_id)
+            labels = {"empresas": "empresa", "projetos": "projeto"}
+            if record is None or record.status not in labels:
+                raise StorageError("Registro não encontrado.")
+            if record.extra.get("ideia_origem"):
+                raise StorageError("Já existe uma ideia de origem ligada.")
+            fields = self._origin_field(record.status, labels[record.status], idea_id)
+            return bool(self._save_record(record.status, record_id, record.title, record.body,
+                                          fields, expected_hash, labels[record.status]))
+        except StorageError as exc:
+            self._set_notice(str(exc))
+            return False
+
     @Slot(str, str, str, str, str, result=str)
+    @Slot(str, str, str, str, str, str, result=str)
     def saveCompany(self, company_id: str, title: str, state: str, body: str,
-                    expected_hash: str) -> str:
+                    expected_hash: str, source_idea: str = "") -> str:
         if self._store is None:
             self._set_notice("O cofre ainda não está disponível.")
             return ""
         try:
             if state not in {key for key, _ in COMPANY_STATES}:
                 raise StorageError("Estado de empresa inválido.")
+            fields = {"estado": state}
+            if source_idea and not company_id:
+                fields.update(self._origin_field("empresas", "empresa", source_idea))
             return self._save_record("empresas", company_id, title, body,
-                                     {"estado": state}, expected_hash, "empresa")
+                                     fields, expected_hash, "empresa")
         except StorageError as exc:
             self._set_notice(str(exc))
             return ""
@@ -244,11 +276,7 @@ class Backend(QObject):
                 raise StorageError("Esta empresa já tem um projeto com esse nome.")
             fields = {"empresa": company, "estado": state}
             if source_idea and not project_id:
-                if source_idea not in {idea.idea_id for idea in self._store.list_ideas()}:
-                    raise StorageError("A ideia de origem não foi encontrada.")
-                if any(item.extra.get("ideia_origem") == source_idea for item in projects):
-                    raise StorageError("Essa ideia já virou projeto.")
-                fields["ideia_origem"] = source_idea
+                fields.update(self._origin_field("projetos", "projeto", source_idea))
             return self._save_record("projetos", project_id, title, body,
                                      fields, expected_hash, "projeto")
         except StorageError as exc:

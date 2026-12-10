@@ -149,8 +149,27 @@ Kirigami.ApplicationWindow {
         companyCombo.select(companyId)
     }
 
+    // Ideia que virou empresa ou projeto sai do funil, mas o arquivo continua no lugar.
+    property bool showPromoted: false
+    readonly property var funnelIdeas: backend.ideas.filter(function(item) {
+        return root.destinationOf(item.id) === null
+    })
+
+    function destinationOf(ideaId) {
+        return companyFromIdea(ideaId) || projectFromIdea(ideaId)
+    }
+
+    function companyFromIdea(ideaId) {
+        return backend.companies.find(function(c) { return c.ideia_origem === ideaId }) || null
+    }
+
+    function ideaById(ideaId) {
+        return backend.ideas.find(function(i) { return i.id === ideaId }) || null
+    }
+
     function ideasFor(status) {
-        return backend.ideas.filter(function(item) { return item.status === status })
+        var source = showPromoted ? backend.ideas : funnelIdeas
+        return source.filter(function(item) { return item.status === status })
     }
 
     function formatDate(value) {
@@ -279,6 +298,12 @@ Kirigami.ApplicationWindow {
             Controls.ToolButton {
                 visible: root.currentProject !== null
                 text: root.currentProject ? "› " + root.currentProject.titulo : ""
+            }
+            Controls.CheckBox {
+                visible: root.page === "ideias"
+                text: "Mostrar promovidas (" + (backend.ideas.length - root.funnelIdeas.length) + ")"
+                checked: root.showPromoted
+                onToggled: root.showPromoted = checked
             }
         }
 
@@ -436,6 +461,14 @@ Kirigami.ApplicationWindow {
                                                 opacity: 0.82
                                             }
                                             Controls.Label {
+                                                readonly property var destination: root.destinationOf(modelData.id)
+                                                visible: destination !== null
+                                                Layout.fillWidth: true
+                                                elide: Text.ElideRight
+                                                text: destination ? "→ " + destination.titulo : ""
+                                                color: Kirigami.Theme.positiveTextColor
+                                            }
+                                            Controls.Label {
                                                 text: "Atualizada em " + root.formatDate(modelData.atualizada_em)
                                                 Layout.fillWidth: true
                                                 font.pixelSize: 11
@@ -465,6 +498,7 @@ Kirigami.ApplicationWindow {
         height: Math.max(500, root.height * 0.78)
 
         contentItem: ColumnLayout {
+            Keys.onEscapePressed: root.requestEditorClose()
             spacing: Kirigami.Units.smallSpacing
             Controls.TextField {
                 id: editorTitle
@@ -484,21 +518,44 @@ Kirigami.ApplicationWindow {
 
                 Controls.Button {
                     id: promoteButton
-                    readonly property var project: root.selectedIdea.id
-                        ? root.projectFromIdea(root.selectedIdea.id) : null
-                    visible: root.selectedIdea.id !== undefined
-                    text: project ? "Abrir projeto" : "Promover a projeto"
-                    onClicked: {
-                        if (project) {
-                            var target = project.id
-                            if (editorDialog.dirty) { editorHint.text = "Salve ou cancele antes de sair."; return }
-                            editorDialog.close()
-                            root.page = target
-                        } else if (editorDialog.dirty) {
-                            editorHint.text = "Salve a ideia antes de promovê-la."
-                        } else {
-                            editorDialog.close()
-                            projectDialog.openFromIdea(root.selectedIdea)
+                    readonly property bool existing: root.selectedIdea.id !== undefined
+                    readonly property var company: existing ? root.companyFromIdea(root.selectedIdea.id) : null
+                    readonly property var project: existing ? root.projectFromIdea(root.selectedIdea.id) : null
+                    visible: existing
+                    text: "Promover ▾"
+                    onClicked: promoteMenu.open()
+
+                    function leave(action) {
+                        if (editorDialog.dirty) {
+                            editorHint.text = "Salve a ideia antes de sair."
+                            return
+                        }
+                        var idea = root.selectedIdea
+                        editorDialog.close()
+                        action(idea)
+                    }
+
+                    Controls.Menu {
+                        id: promoteMenu
+                        Controls.MenuItem {
+                            text: promoteButton.company ? "Abrir empresa" : "Virar empresa"
+                            onTriggered: {
+                                var company = promoteButton.company
+                                promoteButton.leave(function(idea) {
+                                    if (company) root.page = company.id
+                                    else companyDialog.openFromIdea(idea)
+                                })
+                            }
+                        }
+                        Controls.MenuItem {
+                            text: promoteButton.project ? "Abrir projeto" : "Virar projeto de uma empresa"
+                            onTriggered: {
+                                var project = promoteButton.project
+                                promoteButton.leave(function(idea) {
+                                    if (project) root.page = project.id
+                                    else projectDialog.openFromIdea(idea)
+                                })
+                            }
                         }
                     }
                 }
