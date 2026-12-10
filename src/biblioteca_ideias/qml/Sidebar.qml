@@ -7,6 +7,7 @@ Controls.Pane {
     id: sidebar
     required property var app
     signal newCompany()
+    signal showDeleted()
 
     component Entry: Controls.ItemDelegate {
         property string target
@@ -67,6 +68,12 @@ Controls.Pane {
                     opacity: 0.7
                 }
             }
+        }
+
+        Controls.ItemDelegate {
+            Layout.fillWidth: true
+            text: "Excluídos  (" + backend.deleted.length + ")"
+            onClicked: sidebar.showDeleted()
         }
     }
 }

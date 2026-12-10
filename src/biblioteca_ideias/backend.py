@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from pathlib import Path
 
 import html
@@ -44,6 +46,7 @@ class Backend(QObject):
     projectsChanged = Signal()
     tasksChanged = Signal()
     entriesChanged = Signal()
+    deletedChanged = Signal()
     noticeChanged = Signal()
     syncStateChanged = Signal()
     authStatusChanged = Signal()
@@ -75,6 +78,7 @@ class Backend(QObject):
         self._projects: list[dict[str, str]] = []
         self._tasks: list[dict[str, object]] = []
         self._entries: list[dict[str, object]] = []
+        self._deleted: list[dict[str, str]] = []
         self._sync_state = STATE_LOCAL
         self._auth_status = "GitHub CLI não autenticado"
         self._sync: SyncCoordinator | None = None
@@ -149,6 +153,14 @@ class Backend(QObject):
         self._entries = [item.as_dict() for folder in ENTRY_BODIES
                          for item in self._store.list_records(folder)]
         self.entriesChanged.emit()
+        kinds = {"empresas": "Empresa", "projetos": "Projeto", "tarefas": "Tarefa",
+                 "diretorias": "Diretoria", "decisoes": "Decisão", "documentos": "Documento"}
+        self._deleted = [
+            {"id": item.idea_id, "titulo": item.title, "tipo": kinds.get(item.status, "Ideia"),
+             "quando": datetime.fromtimestamp(when).strftime("%d/%m/%Y %H:%M")}
+            for item, when in self._store.list_deleted()
+        ]
+        self.deletedChanged.emit()
 
     @Property("QVariantList", notify=projectsChanged)
     def projects(self) -> list[dict[str, str]]:
@@ -545,6 +557,32 @@ class Backend(QObject):
         except (OSError, StorageError) as exc:
             self._set_notice(str(exc) if isinstance(exc, StorageError)
                              else "Não foi possível excluir o arquivo.")
+            return False
+
+    @Property("QVariantList", notify=deletedChanged)
+    def deleted(self) -> list[dict[str, str]]:
+        return self._deleted
+
+    @Slot(str, result=bool)
+    def restoreRecord(self, record_id: str) -> bool:
+        if self._store is None:
+            self._set_notice("O cofre ainda não está disponível.")
+            return False
+        try:
+            restored = self._store.restore(record_id)
+            paths = [restored.path.relative_to(self._store.vault).as_posix()]
+            if restored.status not in {key for key, _ in COLUMNS}:
+                marker = self._store.mark_format()
+                if marker:
+                    paths.append(marker)
+            self.reload()
+            self._set_notice(f"“{restored.title}” restaurado.")
+            if self._sync is not None and self._integration_enabled:
+                self._sync.request_save(tuple(paths), f"restaurar: {restored.title}")
+            return True
+        except (OSError, StorageError) as exc:
+            self._set_notice(str(exc) if isinstance(exc, StorageError)
+                             else "Não foi possível restaurar o arquivo.")
             return False
 
     def _refuse_if_used(self, record) -> None:

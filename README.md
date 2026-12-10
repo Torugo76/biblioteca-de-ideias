@@ -115,5 +115,5 @@ O utilitário `scripts/migrate_title_filenames.py` primeiro planeja todos os nom
 
 ## Limites atuais
 
-Não há anexos. A exclusão pede confirmação; empresa e projeto só podem ser excluídos vazios, e o histórico Git conserva os arquivos removidos. A prévia não abre links nem carrega imagens remotas. A limpeza das recuperações antigas é manual. O futuro inicializador de projetos e a futura orquestração Codex/Claude Code serão componentes separados e não fazem parte deste aplicativo neste momento.
+Não há anexos. Ideias também podem ser arrastadas entre colunas. A exclusão pede confirmação e pode ser desfeita em Excluídos, neste computador; empresa e projeto só podem ser excluídos vazios, e o histórico Git conserva os arquivos removidos. A prévia não abre links nem carrega imagens remotas. A limpeza das recuperações antigas é manual. O futuro inicializador de projetos e a futura orquestração Codex/Claude Code serão componentes separados e não fazem parte deste aplicativo neste momento.
 

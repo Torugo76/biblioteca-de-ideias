@@ -187,6 +187,30 @@ class CompaniesTest(unittest.TestCase):
         self.assertFalse(self.backend.deleteRecord("inexistente", ""))
         self.assertEqual(len(self.backend.companies), 1)
 
+    def test_deleted_items_can_be_restored(self) -> None:
+        company = self.company()
+        project = self.project(company)
+        task = self.task(project)
+        original = (self.vault / "tarefas").glob("*.md").__next__().read_bytes()
+        self.assertTrue(self.delete(task))
+        self.assertTrue(self.delete(project))
+        self.assertEqual([item["tipo"] for item in self.backend.deleted].count("Tarefa"), 1)
+        self.assertFalse(self.backend.restoreRecord(task))  # o projeto ainda está excluído
+        self.assertTrue(self.backend.restoreRecord(project))
+        self.assertTrue(self.backend.restoreRecord(task))
+        self.assertEqual((self.vault / "tarefas").glob("*.md").__next__().read_bytes(), original)
+        self.assertEqual(self.backend.deleted, [])
+        self.assertFalse(self.backend.restoreRecord(task))
+
+    def test_restore_never_overwrites_a_newer_idea(self) -> None:
+        self.assertTrue(self.backend.createIdea("Nome", "antiga"))
+        old = self.backend.ideas[0]["id"]
+        self.assertTrue(self.delete(old))
+        self.assertTrue(self.backend.createIdea("Nome", "nova"))
+        self.assertFalse(self.backend.restoreRecord(old))
+        self.assertIn("nova", self.backend.ideas[0]["corpo"])
+        self.assertEqual(len(self.backend.deleted), 1)
+
     def test_screen_loads_without_qml_errors(self) -> None:
         # Em outro processo: a tela exige QGuiApplication, e os demais testes já
         # podem ter criado um QCoreApplication neste.

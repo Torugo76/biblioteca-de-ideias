@@ -92,6 +92,11 @@ Kirigami.ApplicationWindow {
         deleteDialog.close()
     }
 
+    function moveIdea(idea, status) {
+        if (idea && idea.status !== undefined && idea.status !== status)
+            Qt.callLater(backend.saveIdea, idea.id, idea.titulo, idea.corpo, status, idea.hash)
+    }
+
     function taskState(task) {
         // Estado desconhecido (editado à mão) aparece em "A fazer".
         return backend.taskStates.some(function(s) { return s.chave === task.estado }) ? task.estado : "a-fazer"
@@ -187,7 +192,7 @@ Kirigami.ApplicationWindow {
     Shortcut {
         sequences: [StandardKey.New]
         enabled: backend.ready && !editorDialog.visible && !companyDialog.visible
-                 && !projectDialog.visible && !taskDialog.visible && !entryDialog.visible
+                 && !projectDialog.visible && !taskDialog.visible && !entryDialog.visible && !trashDialog.visible
         onActivated: root.openNewIdea(root.contextCompany(), "entrada")
     }
 
@@ -245,6 +250,7 @@ Kirigami.ApplicationWindow {
         width: 220
         app: root
         onNewCompany: companyDialog.openFor(null)
+        onShowDeleted: { trashProblem.text = ""; trashDialog.open() }
     }
 
     ColumnLayout {
@@ -331,6 +337,13 @@ Kirigami.ApplicationWindow {
                         width: (board.width - 4 * board.spacing) / 5
                         height: board.height
 
+                        DropArea {
+                            anchors.fill: parent
+                            onDropped: function(drop) {
+                                root.moveIdea(drop.source.modelData, columnCard.modelData.chave)
+                            }
+                        }
+
                         contentItem: ColumnLayout {
                             spacing: Kirigami.Units.smallSpacing
                             RowLayout {
@@ -357,23 +370,54 @@ Kirigami.ApplicationWindow {
                                 }
                             }
 
-                            Controls.ScrollView {
+                            ListView {
+                                id: ideaList
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 clip: true
-                                ListView {
-                                    id: ideaList
-                                    spacing: Kirigami.Units.smallSpacing
-                                    model: columnCard.columnIdeas
-                                    Controls.Label {
-                                        anchors.centerIn: parent
-                                        visible: ideaList.count === 0
-                                        text: "Nenhuma ideia"
-                                        color: Kirigami.Theme.disabledTextColor
+                                spacing: Kirigami.Units.smallSpacing
+                                model: columnCard.columnIdeas
+                                // Com o mouse, arrastar move o cartão; a roda continua rolando.
+                                interactive: false
+                                boundsBehavior: Flickable.StopAtBounds
+                                Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                                WheelHandler {
+                                    target: null
+                                    onWheel: function(event) {
+                                        var limit = Math.max(0, ideaList.contentHeight - ideaList.height)
+                                        ideaList.contentY = Math.max(0, Math.min(
+                                            limit, ideaList.contentY - event.angleDelta.y / 2))
                                     }
-                                    delegate: Kirigami.AbstractCard {
-                                        required property var modelData
-                                        width: ideaList.width - Kirigami.Units.smallSpacing
+                                }
+                                Controls.Label {
+                                    anchors.centerIn: parent
+                                    visible: ideaList.count === 0
+                                    text: "Nenhuma ideia"
+                                    color: Kirigami.Theme.disabledTextColor
+                                }
+                                delegate: Item {
+                                    id: slot
+                                    required property var modelData
+                                    width: ideaList.width - Kirigami.Units.smallSpacing
+                                    height: ideaCard.implicitHeight
+
+                                    Kirigami.AbstractCard {
+                                        id: ideaCard
+                                        readonly property var modelData: slot.modelData
+                                        width: slot.width
+                                        Drag.hotSpot.x: width / 2
+                                        Drag.hotSpot.y: height / 2
+                                        DragHandler {
+                                            onActiveChanged: {
+                                                if (active) ideaCard.Drag.active = true
+                                                else ideaCard.Drag.drop()
+                                            }
+                                        }
+                                        states: State {
+                                            when: ideaCard.Drag.active
+                                            ParentChange { target: ideaCard; parent: root.contentItem }
+                                            PropertyChanges { ideaCard.z: 10 }
+                                        }
                                         contentItem: ColumnLayout {
                                             spacing: Kirigami.Units.smallSpacing
                                             Controls.Label {
@@ -595,6 +639,61 @@ Kirigami.ApplicationWindow {
                 Item { Layout.fillWidth: true }
                 Controls.Button { text: "Cancelar"; onClicked: deleteDialog.close() }
                 Controls.Button { text: "Excluir"; onClicked: root.performDelete() }
+            }
+        }
+    }
+
+    Controls.Dialog {
+        id: trashDialog
+        title: "Excluídos neste computador"
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(680, root.width - 48)
+        height: Math.min(560, root.height - 48)
+        contentItem: ColumnLayout {
+            Controls.Label {
+                id: trashProblem
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                opacity: 0.8
+            }
+            ListView {
+                id: trashList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                model: backend.deleted
+                Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                Controls.Label {
+                    anchors.centerIn: parent
+                    visible: trashList.count === 0
+                    text: "Nada excluído."
+                    opacity: 0.7
+                }
+                delegate: RowLayout {
+                    required property var modelData
+                    width: trashList.width - Kirigami.Units.largeSpacing
+                    Controls.Label {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: modelData.tipo + ": " + modelData.titulo + "  —  " + modelData.quando
+                    }
+                    Controls.Button {
+                        text: "Restaurar"
+                        onClicked: {
+                            var id = modelData.id
+                            // callLater: restaurar recria a lista, inclusive este botão.
+                            Qt.callLater(function() {
+                                backend.restoreRecord(id)
+                                trashProblem.text = backend.notice
+                            })
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Controls.Button { text: "Fechar"; onClicked: trashDialog.close() }
             }
         }
     }

@@ -658,9 +658,55 @@ class MarkdownStore:
             raise ExternalChangeError(
                 "O arquivo foi alterado por outro programa. Recarregue antes de excluir."
             )
+        # A cópia vem antes: sem ela, o arquivo não é apagado.
+        trash = self.state_dir / "lixeira"
+        trash.mkdir(exist_ok=True, mode=0o700)
+        copy = trash / f"{current.status}__{current.idea_id}.md"
+        self._atomic_write(copy, current.path.read_bytes())
+        os.chmod(copy, 0o600)
         current.path.unlink()
         self._refresh_index()
         return current.path.relative_to(self.vault).as_posix()
+
+    def list_deleted(self) -> list[tuple[Idea, float]]:
+        """Excluídos neste computador, do mais recente ao mais antigo."""
+        found = []
+        for path in (self.state_dir / "lixeira").glob("*__*.md"):
+            folder = path.name.split("__", 1)[0]
+            if folder not in FOLDERS:
+                continue
+            try:
+                found.append((self._parse(path, folder), path.stat().st_mtime))
+            except (OSError, StorageError):
+                continue
+        return sorted(found, key=lambda item: item[1], reverse=True)
+
+    def restore(self, record_id: str) -> Idea:
+        record = next((item for item, _ in self.list_deleted() if item.idea_id == record_id), None)
+        if record is None:
+            raise StorageError("Item excluído não encontrado.")
+        if self.find(record_id) is not None:
+            raise CollisionError("Já existe um arquivo com a mesma identidade.")
+        for key, folder, label in (("projeto", "projetos", "o projeto"),
+                                   ("empresa", "empresas", "a empresa")):
+            parent = record.extra.get(key)
+            # Ideias convivem com vínculo ausente; os demais ficariam invisíveis.
+            if parent and record.status not in COLUMN_KEYS and not any(
+                    item.idea_id == parent for item in self.list_records(folder)):
+                raise StorageError(f"Restaure antes {label} a que este item pertence.")
+        directory = self.vault / record.status
+        if directory.is_symlink():
+            raise StorageError("A pasta de destino não pode ser um link simbólico.")
+        directory.mkdir(exist_ok=True, mode=0o700)
+        target = directory / record_filename(record.status, record.title, record.idea_id)
+        if record.status in COLUMN_KEYS:
+            self._assert_name_available(target)
+        if target.exists():
+            raise CollisionError(f"Já existe um arquivo chamado “{target.name}”.")
+        self._atomic_write(target, record.path.read_bytes())
+        record.path.unlink()
+        self._refresh_index()
+        return self._parse(target, record.status)
 
     def mark_format(self) -> str:
         """Grava a versão de formato na primeira vez que o cofre usa um tipo novo."""
