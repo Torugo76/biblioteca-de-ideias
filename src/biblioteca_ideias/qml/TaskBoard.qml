@@ -1,0 +1,143 @@
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+// Quadro de tarefas do contexto atual. Mover grava só o estado da tarefa.
+Item {
+    id: board
+    required property var app
+    property var tasks: []
+    property bool showProject: false
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: Kirigami.Units.smallSpacing
+
+        Repeater {
+            model: backend.taskStates
+            delegate: Rectangle {
+                id: column
+                required property var modelData
+                readonly property var items: board.tasks.filter(function(t) {
+                    return board.app.taskState(t) === column.modelData.chave
+                })
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+                radius: 6
+                color: dropArea.containsDrag ? Kirigami.Theme.hoverColor : Kirigami.Theme.alternateBackgroundColor
+                opacity: 1
+
+                DropArea {
+                    id: dropArea
+                    anchors.fill: parent
+                    onDropped: function(drop) { board.move(drop.source.task, column.modelData.chave) }
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: Kirigami.Units.smallSpacing
+                    Controls.Label {
+                        text: column.modelData.titulo + "  " + column.items.length
+                        font.bold: true
+                    }
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: Kirigami.Units.smallSpacing
+                        model: column.items
+                        boundsBehavior: Flickable.StopAtBounds
+                        // Com o mouse, arrastar move o cartão; a roda continua rolando.
+                        interactive: false
+                        Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                        WheelHandler {
+                            target: null
+                            onWheel: function(event) {
+                                var list = parent
+                                var limit = Math.max(0, list.contentHeight - list.height)
+                                list.contentY = Math.max(0, Math.min(limit, list.contentY - event.angleDelta.y / 2))
+                            }
+                        }
+                        delegate: Item {
+                            id: slot
+                            required property var modelData
+                            width: ListView.view.width
+                            height: card.implicitHeight
+
+                            Kirigami.AbstractCard {
+                                id: card
+                                readonly property var task: slot.modelData
+                                width: slot.width
+                                Drag.hotSpot.x: width / 2
+                                Drag.hotSpot.y: height / 2
+                                onClicked: board.app.openTask(task, "")
+
+                                DragHandler {
+                                    id: dragHandler
+                                    onActiveChanged: {
+                                        if (active) card.Drag.active = true
+                                        else card.Drag.drop()
+                                    }
+                                }
+                                states: State {
+                                    when: card.Drag.active
+                                    ParentChange { target: card; parent: board }
+                                    PropertyChanges { card.z: 10 }
+                                }
+
+                                contentItem: RowLayout {
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Controls.Label {
+                                            Layout.fillWidth: true
+                                            text: card.task.titulo
+                                            wrapMode: Text.WordWrap
+                                        }
+                                        Controls.Label {
+                                            visible: board.showProject
+                                            Layout.fillWidth: true
+                                            text: board.app.projectName(card.task.projeto)
+                                            elide: Text.ElideRight
+                                            opacity: 0.7
+                                        }
+                                        Controls.Label {
+                                            visible: board.app.isBlocked(card.task)
+                                            text: "⚠ Bloqueada"
+                                            color: Kirigami.Theme.neutralTextColor
+                                        }
+                                    }
+                                    Controls.ToolButton {
+                                        text: "⋯"
+                                        Accessible.name: "Mover tarefa"
+                                        Layout.alignment: Qt.AlignTop
+                                        onClicked: moveMenu.open()
+                                        Controls.Menu {
+                                            id: moveMenu
+                                            Repeater {
+                                                model: backend.taskStates
+                                                delegate: Controls.MenuItem {
+                                                    required property var modelData
+                                                    text: "Mover para " + modelData.titulo
+                                                    enabled: modelData.chave !== column.modelData.chave
+                                                    onTriggered: board.move(card.task, modelData.chave)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // callLater: mover recria os cartões, inclusive o que disparou a ação.
+    function move(task, state) {
+        if (board.app.taskState(task) !== state)
+            Qt.callLater(backend.moveTask, task.id, state, task.hash)
+    }
+}

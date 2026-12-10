@@ -59,6 +59,18 @@ PROJECT_BODY = """## Objetivo
 ## Decisões
 
 """
+TASK_STATES: tuple[tuple[str, str], ...] = (
+    ("a-fazer", "A fazer"),
+    ("em-andamento", "Em andamento"),
+    ("em-revisao", "Em revisão"),
+    ("concluida", "Concluída"),
+)
+TASK_BODY = """## Descrição
+
+
+## Critérios de aceite
+
+"""
 COMPANY_BODY = """## O que é
 
 
@@ -176,7 +188,8 @@ class Idea:
         value = match.group(1).strip() if match else self.body.strip()
         return " ".join(value.split())[:240]
 
-    def as_dict(self) -> dict[str, str]:
+    def as_dict(self) -> dict[str, object]:
+        blockers = self.extra.get("bloqueada_por")
         return {
             "id": self.idea_id,
             "titulo": self.title,
@@ -190,6 +203,8 @@ class Idea:
             "empresa": str(self.extra.get("empresa") or ""),
             "estado": str(self.extra.get("estado") or ""),
             "ideia_origem": str(self.extra.get("ideia_origem") or ""),
+            "projeto": str(self.extra.get("projeto") or ""),
+            "bloqueada_por": [str(item) for item in blockers] if isinstance(blockers, list) else [],
         }
 
 

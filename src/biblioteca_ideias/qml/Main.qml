@@ -42,6 +42,40 @@ Kirigami.ApplicationWindow {
         return currentProject ? currentProject.empresa : ""
     }
 
+    function taskState(task) {
+        // Estado desconhecido (editado à mão) aparece em "A fazer".
+        return backend.taskStates.some(function(s) { return s.chave === task.estado }) ? task.estado : "a-fazer"
+    }
+
+    function projectById(projectId) {
+        return backend.projects.find(function(p) { return p.id === projectId }) || null
+    }
+
+    function projectName(projectId) {
+        var found = projectById(projectId)
+        return found ? found.titulo : "Sem projeto"
+    }
+
+    function tasksOfProject(projectId) {
+        return backend.tasks.filter(function(t) { return t.projeto === projectId })
+    }
+
+    function tasksOfCompany(companyId) {
+        var ids = projectsOf(companyId).map(function(p) { return p.id })
+        return backend.tasks.filter(function(t) { return ids.indexOf(t.projeto) >= 0 })
+    }
+
+    // Bloqueada enquanto algum pré-requisito existente não estiver concluído.
+    function isBlocked(task) {
+        return taskState(task) !== "concluida" && backend.tasks.some(function(other) {
+            return task.bloqueada_por.indexOf(other.id) >= 0 && other.estado !== "concluida"
+        })
+    }
+
+    function openTask(task, projectId) {
+        taskDialog.openFor(task, projectId)
+    }
+
     function ideasOf(companyId) {
         return backend.ideas.filter(function(item) { return item.empresa === companyId })
     }
@@ -467,6 +501,13 @@ Kirigami.ApplicationWindow {
         width: Math.min(760, root.width - 48)
         height: Math.min(640, root.height - 48)
         onSaved: function(projectId) { root.page = projectId }
+    }
+
+    TaskDialog {
+        id: taskDialog
+        anchors.centerIn: parent
+        width: Math.min(720, root.width - 48)
+        height: Math.min(640, root.height - 48)
     }
 
     Controls.Dialog {

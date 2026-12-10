@@ -11,6 +11,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from .storage import (
     COLUMNS, COMPANY_BODY, COMPANY_STATES, INITIAL_BODY, PROJECT_BODY, PROJECT_STATES,
+    TASK_BODY, TASK_STATES,
     MarkdownStore, StorageError,
 )
 from .git_sync import STATE_ERROR, STATE_LOCAL, SyncCoordinator
@@ -40,6 +41,7 @@ class Backend(QObject):
     ideasChanged = Signal()
     companiesChanged = Signal()
     projectsChanged = Signal()
+    tasksChanged = Signal()
     noticeChanged = Signal()
     syncStateChanged = Signal()
     authStatusChanged = Signal()
@@ -69,6 +71,7 @@ class Backend(QObject):
         self._ideas: list[dict[str, str]] = []
         self._companies: list[dict[str, str]] = []
         self._projects: list[dict[str, str]] = []
+        self._tasks: list[dict[str, object]] = []
         self._sync_state = STATE_LOCAL
         self._auth_status = "GitHub CLI não autenticado"
         self._sync: SyncCoordinator | None = None
@@ -137,6 +140,8 @@ class Backend(QObject):
         self.ideasChanged.emit()
         self.companiesChanged.emit()
         self.projectsChanged.emit()
+        self._tasks = [item.as_dict() for item in self._store.list_records("tarefas")]
+        self.tasksChanged.emit()
 
     @Property("QVariantList", notify=projectsChanged)
     def projects(self) -> list[dict[str, str]]:
@@ -151,7 +156,7 @@ class Backend(QObject):
         return PROJECT_BODY
 
     def _save_record(self, folder: str, record_id: str, title: str, body: str,
-                     fields: dict[str, str], expected_hash: str, label: str) -> str:
+                     fields: dict[str, object], expected_hash: str, label: str) -> str:
         """Grava um registro, atualiza a tela e envia. Devolve o id ou vazio."""
         before = {item.idea_id: item.path for item in self._store.list_records(folder)}
         saved = self._store.save_record(folder, record_id, title, body, fields, expected_hash)
@@ -214,6 +219,71 @@ class Backend(QObject):
         except StorageError as exc:
             self._set_notice(str(exc))
             return ""
+
+    @Property("QVariantList", notify=tasksChanged)
+    def tasks(self) -> list[dict[str, object]]:
+        return self._tasks
+
+    @Property("QVariantList", constant=True)
+    def taskStates(self) -> list[dict[str, str]]:
+        return [{"chave": key, "titulo": title} for key, title in TASK_STATES]
+
+    @Property(str, constant=True)
+    def taskBody(self) -> str:
+        return TASK_BODY
+
+    @Slot(str, str, str, str, str, str, "QVariantList", result=str)
+    def saveTask(self, task_id: str, title: str, project: str, state: str, body: str,
+                 expected_hash: str, blockers: list) -> str:
+        if self._store is None:
+            self._set_notice("O cofre ainda não está disponível.")
+            return ""
+        try:
+            if state not in {key for key, _ in TASK_STATES}:
+                raise StorageError("Estado de tarefa inválido.")
+            projects = {item.idea_id for item in self._store.list_records("projetos")}
+            tasks = {item.idea_id: item for item in self._store.list_records("tarefas")}
+            current = tasks.get(task_id)
+            if project not in projects and not (
+                    current and current.extra.get("projeto") == project):
+                raise StorageError("Escolha o projeto da tarefa.")
+            blockers = [str(item) for item in blockers]
+            self._check_dependencies(task_id, blockers, tasks)
+            fields = {"projeto": project, "estado": state, "bloqueada_por": blockers}
+            return self._save_record("tarefas", task_id, title, body,
+                                     fields, expected_hash, "tarefa")
+        except StorageError as exc:
+            self._set_notice(str(exc))
+            return ""
+
+    @staticmethod
+    def _check_dependencies(task_id: str, blockers: list[str], tasks: dict) -> None:
+        pending, seen = list(blockers), set()
+        while pending:
+            current = pending.pop()
+            if task_id and current == task_id:
+                raise StorageError("Essa dependência faria a tarefa esperar por ela mesma.")
+            if current in seen or current not in tasks:
+                continue
+            seen.add(current)
+            further = tasks[current].extra.get("bloqueada_por")
+            pending.extend(map(str, further) if isinstance(further, list) else [])
+
+    @Slot(str, str, str, result=bool)
+    def moveTask(self, task_id: str, state: str, expected_hash: str) -> bool:
+        if self._store is None or state not in {key for key, _ in TASK_STATES}:
+            return False
+        try:
+            task = next((item for item in self._store.list_records("tarefas")
+                         if item.idea_id == task_id), None)
+            if task is None:
+                raise StorageError("Tarefa não encontrada.")
+            return bool(self._save_record("tarefas", task_id, task.title, task.body,
+                                          {"estado": state}, expected_hash, "tarefa"))
+        except StorageError as exc:
+            self.reload()
+            self._set_notice(str(exc))
+            return False
 
     @Property("QVariantList", notify=conflictsChanged)
     def conflicts(self) -> list[dict[str, object]]:

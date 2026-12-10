@@ -95,10 +95,39 @@ class CompaniesTest(unittest.TestCase):
         self.assertEqual(self.project("inexistente"), "")
         self.assertEqual(len(self.backend.projects), 2)
 
+    def task(self, project_id: str, name: str = "Logo", blockers: list | None = None,
+             task_id: str = "", digest: str = "") -> str:
+        return self.backend.saveTask(
+            task_id, name, project_id, "a-fazer", "texto\n", digest, blockers or [])
+
+    def by_id(self, task_id: str) -> dict:
+        return next(item for item in self.backend.tasks if item["id"] == task_id)
+
+    def test_task_moves_keep_dependencies_and_text(self) -> None:
+        project = self.project(self.company())
+        first = self.task(project)
+        second = self.task(project, "Logo", [first])
+        self.assertNotEqual(first, second)
+        self.assertTrue(self.backend.moveTask(second, "em-revisao", self.by_id(second)["hash"]))
+        item = self.by_id(second)
+        self.assertEqual((item["estado"], item["bloqueada_por"], item["corpo"]),
+                         ("em-revisao", [first], "texto\n"))
+        self.assertFalse(self.backend.moveTask(second, "concluida", "velho"))
+        self.assertFalse(self.backend.moveTask(second, "inventado", item["hash"]))
+
+    def test_dependency_cycle_and_missing_project_are_refused(self) -> None:
+        project = self.project(self.company())
+        first = self.task(project, "A")
+        second = self.task(project, "B", [first])
+        third = self.task(project, "C", [second])
+        self.assertEqual(self.task(project, "A", [third], first, self.by_id(first)["hash"]), "")
+        self.assertEqual(self.task("inexistente"), "")
+        self.assertEqual(len(self.backend.tasks), 3)
+
     def test_screen_loads_without_qml_errors(self) -> None:
         # Em outro processo: a tela exige QGuiApplication, e os demais testes já
         # podem ter criado um QCoreApplication neste.
-        self.project(self.company())
+        self.task(self.project(self.company()))
         self.backend.close()
         self.backend._lock.unlock()
         script = (

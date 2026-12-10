@@ -59,6 +59,27 @@ Controls.ScrollView {
             }
         }
 
+        Kirigami.Heading { level: 2; text: "Tarefas em andamento e bloqueadas" }
+        Controls.Label {
+            visible: attention.count === 0
+            text: "Nada em andamento nem bloqueado."
+            opacity: 0.7
+        }
+        Repeater {
+            id: attention
+            model: backend.tasks.filter(function(t) {
+                return t.estado === "em-andamento" || page.app.isBlocked(t)
+                    || page.app.projectById(t.projeto) === null
+            })
+            delegate: Controls.ItemDelegate {
+                required property var modelData
+                Layout.fillWidth: true
+                text: (page.app.isBlocked(modelData) ? "⚠ Bloqueada: " : "") + modelData.titulo
+                      + "  —  " + page.app.projectName(modelData.projeto)
+                onClicked: page.app.openTask(modelData, "")
+            }
+        }
+
         Kirigami.Heading { level: 2; text: "Ideias por etapa" }
         Flow {
             Layout.fillWidth: true

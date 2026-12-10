@@ -43,6 +43,7 @@
 - Ideias continuam nas cinco colunas; serão promovidas a projeto, nunca convertidas sozinhas.
 - Cada tipo novo tem uma pasta plana; relações são por UUID. Os tipos são declarados só em `storage.py`.
 - Tarefas e projetos levam um sufixo do UUID no nome do arquivo, pois títulos se repetem.
+- "Bloqueada" não é estado gravado: é calculada pelas dependências ainda não concluídas.
 - Promover uma ideia só cria o projeto, com `ideia_origem`; a ideia não é alterada, logo não há estado intermediário.
 - Campos desconhecidos do cabeçalho são sempre preservados.
 - `.formato` registra a versão do cofre; uma versão mais nova que a do aplicativo é recusada. Versões anteriores a esta não leem o marcador e precisam ser atualizadas antes do uso dos tipos novos.
