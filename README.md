@@ -18,7 +18,7 @@ Aplicativo desktop para Fedora KDE que organiza suas empresas, projetos e ideias
 - quadro responsivo, contadores por coluna e cartões com data;
 - editor que mostra títulos, negrito, itálico e listas já formatados enquanto se digita (o arquivo continua Markdown), com prévia opcional, listas que continuam no Enter e atalhos: Ctrl+T título, Ctrl+L lista, Ctrl+Shift+L checklist, Ctrl+B negrito, Ctrl+S salvar, Ctrl+N nova ideia;
 - botão de nova ideia em cada coluna e versão visível no topo;
-- busca geral (Ctrl+K), cartões com cor da empresa e progresso do checklist, checklist clicável no editor e barra lateral recolhível (Ctrl+\);
+- busca geral (Ctrl+K), cartões com cor da empresa e progresso do checklist, checklist clicável no editor e nas páginas de leitura, e barra lateral recolhível (Ctrl+\), lembrada entre aberturas;
 - Ajuda de IA no editor: copia o texto com um pedido pronto para colar em um assistente; o aplicativo não envia nada;
 - preservação do corpo integral e de seções personalizadas;
 - tela de configurações com caminho real, abertura segura e quantidade de ideias;

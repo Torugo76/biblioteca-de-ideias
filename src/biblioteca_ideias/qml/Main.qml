@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
@@ -14,6 +15,11 @@ Kirigami.ApplicationWindow {
 
     property var selectedIdea: ({})
     property bool sidebarShown: true
+    // Barra escondida continua escondida na próxima abertura.
+    Settings {
+        category: "janela"
+        property alias barraVisivel: root.sidebarShown
+    }
     // "visao", "ideias" ou o id de uma empresa ou de um projeto
     property string page: "visao"
     readonly property var currentCompany: backend.companies.find(function(c) { return c.id === root.page }) || null

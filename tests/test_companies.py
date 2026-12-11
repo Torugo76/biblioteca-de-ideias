@@ -31,6 +31,29 @@ class CompaniesTest(unittest.TestCase):
                 digest: str = "") -> str:
         return self.backend.saveCompany(company_id, name, state, "## O que é\n\ntexto\n", digest)
 
+    def test_checklist_on_reading_page_can_be_clicked(self) -> None:
+        body = "# Acme\n\n- [ ] um\n\n```\n- [ ] exemplo\n```\n- [x] dois\n"
+        company_id = self.backend.saveCompany("", "Acme", "ideia", body, "")
+        record = self.backend.companies[0]
+        shown = self.backend.pageMarkdown("Acme", record["corpo"])
+        self.assertIn("- [☐](marcar:0) um", shown)
+        self.assertIn("- [☑](marcar:1) dois", shown)
+        self.assertIn("- [ ] exemplo", shown)
+
+        self.assertTrue(self.backend.toggleCheck(company_id, 1, record["hash"]))
+        saved = self.backend.companies[0]
+        self.assertIn("- [ ] dois", saved["corpo"])
+        self.assertIn("- [ ] exemplo", saved["corpo"])
+        # Hash antigo ou índice inexistente não gravam nada.
+        self.assertFalse(self.backend.toggleCheck(company_id, 0, record["hash"]))
+        self.assertFalse(self.backend.toggleCheck(company_id, 9, saved["hash"]))
+        self.assertEqual(self.backend.companies[0]["corpo"], saved["corpo"])
+
+        self.backend.createIdea("Ideia", "- [ ] item", "", "entrada")
+        idea = self.backend.ideas[0]
+        self.assertTrue(self.backend.toggleCheck(idea["id"], 0, idea["hash"]))
+        self.assertIn("- [x] item", self.backend.ideas[0]["corpo"])
+
     def test_create_and_rename_keeps_identity_and_extra_fields(self) -> None:
         company_id = self.company()
         self.assertTrue(company_id)

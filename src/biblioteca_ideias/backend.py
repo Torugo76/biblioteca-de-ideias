@@ -72,6 +72,20 @@ def _is_date(value: str) -> bool:
         return False
 
 
+_CHECK_ITEM = re.compile(r"^([ \t]*[-*+] +)\[([ xX])\]")
+
+
+def _check_lines(lines: list[str]) -> list[tuple[int, re.Match[str]]]:
+    """Linhas de checklist, ignorando as que estão em blocos de código."""
+    found, fenced = [], False
+    for number, line in enumerate(lines):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and (match := _CHECK_ITEM.match(line)):
+            found.append((number, match))
+    return found
+
+
 class Backend(QObject):
     ideasChanged = Signal()
     companiesChanged = Signal()
@@ -232,6 +246,35 @@ class Backend(QObject):
                for item in self._store.list_records(folder)):
             raise StorageError(f"Essa ideia já virou {label}.")
         return {"ideia_origem": source_idea}
+
+    @Slot(str, int, str, result=bool)
+    def toggleCheck(self, record_id: str, index: int, expected_hash: str) -> bool:
+        """Marca ou desmarca o item de checklist clicado em uma página de leitura."""
+        if self._store is None:
+            return False
+        record = self._store.find(record_id)
+        if record is None:
+            return False
+        lines = record.body.split("\n")
+        checks = _check_lines(lines)
+        if not 0 <= index < len(checks):
+            return False
+        number, match = checks[index]
+        mark = "x" if match.group(2) == " " else " "
+        lines[number] = lines[number][:match.start(2)] + mark + lines[number][match.end(2):]
+        body = "\n".join(lines)
+        labels = {"empresas": "empresa", "projetos": "projeto"}
+        if record.status in {key for key, _ in COLUMNS}:
+            return self.saveIdea(record_id, record.title, body, record.status, expected_hash)
+        if record.status not in labels:
+            return False
+        try:
+            return bool(self._save_record(record.status, record_id, record.title, body,
+                                          {}, expected_hash, labels[record.status]))
+        except StorageError as exc:
+            self.reload()
+            self._set_notice(str(exc))
+            return False
 
     @Slot(str, str, str, result=bool)
     def linkOrigin(self, record_id: str, idea_id: str, expected_hash: str) -> bool:
@@ -798,7 +841,12 @@ class Backend(QObject):
         first, _, rest = markdown.lstrip().partition("\n")
         if first.startswith("# ") and key(first[2:]) == key(title):
             markdown = rest.lstrip("\n")
-        return self.safePreviewMarkdown(markdown)
+        # Cada item de checklist vira um link; a ordem é a mesma do texto salvo.
+        lines = markdown.split("\n")
+        for index, (number, match) in enumerate(_check_lines(lines)):
+            box = "☐" if match.group(2) == " " else "☑"
+            lines[number] = f"{match.group(1)}[{box}](marcar:{index}){lines[number][match.end():]}"
+        return self.safePreviewMarkdown("\n".join(lines))
 
     @Slot(str, result=str)
     def safePreviewMarkdown(self, markdown: str) -> str:

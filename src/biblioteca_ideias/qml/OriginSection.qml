@@ -56,6 +56,12 @@ ColumnLayout {
         visible: section.showText && section.idea !== null
         Layout.fillWidth: true
         text: section.idea ? backend.pageMarkdown(section.idea.titulo, section.idea.corpo) : ""
+        onLinkActivated: function(link) {
+            if (link.indexOf("marcar:") === 0)
+                Qt.callLater(backend.toggleCheck, section.idea.id,
+                             Number(link.slice(7)), section.idea.hash)
+        }
+        HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
         textFormat: TextEdit.MarkdownText
         wrapMode: TextEdit.Wrap
         readOnly: true

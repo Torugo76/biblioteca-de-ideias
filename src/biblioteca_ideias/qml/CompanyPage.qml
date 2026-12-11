@@ -321,6 +321,13 @@ ColumnLayout {
                         visible: !emptyBody.shown
                         Layout.fillWidth: true
                         text: page.company ? backend.pageMarkdown(page.company.titulo, page.company.corpo) : ""
+                        onLinkActivated: function(link) {
+                            if (link.indexOf("marcar:") === 0)
+                                // callLater: salvar recria os dados que este texto mostra.
+                                Qt.callLater(backend.toggleCheck, page.company.id,
+                                             Number(link.slice(7)), page.company.hash)
+                        }
+                        HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
                         textFormat: TextEdit.MarkdownText
                         wrapMode: TextEdit.Wrap
                         readOnly: true
