@@ -19,7 +19,9 @@ Controls.Dialog {
     property var tasks: []
     property var chosen: []
     property string partial: ""
-    readonly property bool overview: kind === "prioridades" || kind === "triagem"
+    readonly property bool wholeApp: kind === "prioridades" || kind === "triagem"
+    readonly property bool projectWide: kind === "comecar" || kind === "semana" || kind === "decisoes"
+    readonly property bool overview: wholeApp || projectWide  // só leitura
     readonly property bool busy: request > 0
     readonly property bool listing: kind === "tarefas"
     readonly property bool complete: kind === "completo"
@@ -50,7 +52,8 @@ Controls.Dialog {
         partial = ""
         var previous = extra && answer ? "Sua resposta anterior:\n" + answer + "\n\n" : ""
         var background = about ? about + "\n\n" : ""
-        request = overview ? backend.assistant.askOverview(kind, previous + extra)
+        request = wholeApp ? backend.assistant.askOverview(kind, previous + extra)
+            : projectWide ? backend.assistant.askProject(kind, recordId, previous + extra)
             : backend.askAI(kind, recordId, subject, body, background + previous + extra)
         if (request === 0) problem = "Escreva algo antes de pedir ajuda."
     }
@@ -91,7 +94,7 @@ Controls.Dialog {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             opacity: 0.6
-            text: dialog.overview ? "Um resumo das suas empresas, projetos e ideias é enviado à Anthropic."
+            text: dialog.wholeApp ? "Um resumo das suas empresas, projetos e ideias é enviado à Anthropic."
                   : "Este texto e o que está ligado a ele são enviados à Anthropic pelo seu Claude."
         }
         RowLayout {

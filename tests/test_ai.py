@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
@@ -157,6 +158,68 @@ class AiTest(unittest.TestCase):
         document = self.backend.entries[0]
         self.assertIn("Análise de Acme", document["titulo"])
         self.assertIn("# Diagnostico", document["corpo"])
+
+    def test_board_proposal_is_applied_only_when_marked(self) -> None:
+        assistant = self.backend.assistant
+        company = self.backend.saveCompany("", "Acme", "ideia", "x\n", "")
+        project = self.backend.saveProject("", "Site", company, "em-andamento", "x\n", "", "")
+        logo = self.backend.saveTask("", "Logo", project, "a-fazer", "corpo logo", "", [])
+        price = self.backend.saveTask("", "Preço", project, "a-fazer", "y", "", [])
+        self.fake("cat")
+        _, _, ok, text = self.wait(lambda: assistant.askBoard("atualizar", project, "terminei o logo"))
+        self.assertIn("T1 | ", text)
+        self.assertIn("terminei o logo", text)
+        self.backend.aiFinished.disconnect()
+        self.assertEqual(assistant.askBoard("atualizar", project, " "), 0)
+        codes = {task["titulo"]: code for code, task in assistant._board.items()}
+        answer = json.dumps({"observacoes": "ok", "mudancas": [
+            {"tarefa": codes["Logo"], "estado": "concluida"},
+            {"tarefa": codes["Preço"], "prioridade": "alta", "prazo": "2026-01-31", "depende": ["N1"]},
+            {"tarefa": "N1", "titulo": "Falar com fornecedor"},
+            {"tarefa": "N2", "titulo": "Não marcada"},
+            {"tarefa": "T99", "estado": "concluida"},
+            {"tarefa": codes["Logo"], "estado": "a-fazer"}]})
+        parsed = assistant.parseBoard(answer)
+        self.assertEqual([c["codigo"] for c in parsed["mudancas"]],
+                         [codes["Logo"], codes["Preço"], "N1", "N2"])
+        parsed["mudancas"][3]["marcado"] = False
+        self.assertEqual(assistant.applyBoard(project, parsed["mudancas"]), {"feitas": 3, "falhas": []})
+        tasks = {t["titulo"]: t for t in self.backend.tasks}
+        self.assertEqual(sorted(tasks), ["Falar com fornecedor", "Logo", "Preço"])
+        self.assertEqual(tasks["Logo"]["estado"], "concluida")
+        self.assertEqual(tasks["Logo"]["corpo"], "corpo logo\n")
+        self.assertEqual((tasks["Preço"]["prioridade"], tasks["Preço"]["prazo"]), ("alta", "2026-01-31"))
+        self.assertEqual(tasks["Preço"]["bloqueada_por"], [tasks["Falar com fornecedor"]["id"]])
+        self.assertTrue(logo and price)
+        self.assertFalse(assistant.parseBoard("não sei")["ok"])
+
+    def test_board_does_not_overwrite_task_changed_meanwhile(self) -> None:
+        assistant = self.backend.assistant
+        company = self.backend.saveCompany("", "Acme", "ideia", "x\n", "")
+        project = self.backend.saveProject("", "Site", company, "em-andamento", "x\n", "", "")
+        task = self.backend.saveTask("", "Logo", project, "a-fazer", "antes", "", [])
+        self.fake("cat")
+        self.wait(lambda: assistant.askBoard("revisar", project, ""))
+        changes = assistant.parseBoard('{"mudancas":[{"tarefa":"T1","estado":"concluida"}]}')["mudancas"]
+        digest = self.backend.tasks[0]["hash"]
+        self.assertTrue(assistant.appendToTask(task, "## Pronto quando", digest))
+        self.assertEqual(assistant.applyBoard(project, changes), {"feitas": 0, "falhas": ["Logo"]})
+        self.assertEqual(self.backend.tasks[0]["estado"], "a-fazer")
+        self.assertIn("## Pronto quando", self.backend.tasks[0]["corpo"])
+
+    def test_project_summaries_and_task_actions(self) -> None:
+        assistant = self.backend.assistant
+        company = self.backend.saveCompany("", "Acme", "ideia", "x\n", "")
+        project = self.backend.saveProject("", "Site", company, "em-andamento", "Vender.\n", "", "")
+        task = self.backend.saveTask("", "Logo", project, "a-fazer", "y", "", [])
+        self.fake("cat")
+        for ask in (lambda: assistant.askProject("semana", project, ""),
+                    lambda: self.backend.askAI("pronto", task, "Logo", "y", "")):
+            _, _, ok, text = self.wait(ask)
+            self.assertTrue(ok)
+            self.assertIn("Vender.", text) if "semana" in text else self.assertIn("Pronto quando", text)
+            self.backend.aiFinished.disconnect()
+        self.assertEqual(assistant.askProject("semana", "nada", ""), 0)
 
     def test_failure_is_reported(self) -> None:
         self.fake("exit 1")

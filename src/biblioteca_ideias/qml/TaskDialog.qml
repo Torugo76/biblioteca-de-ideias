@@ -126,7 +126,8 @@ Controls.Dialog {
             subject: nameField.text
             recordId: dialog.task ? dialog.task.id : dialog.projectId
             extraKinds: [{ chave: "quebrar", titulo: "Quebrar em passos" },
-                         { chave: "rascunhar", titulo: "Rascunhar o que ela pede" }]
+                         { chave: "rascunhar", titulo: "Rascunhar o que ela pede" },
+                         { chave: "pronto", titulo: "Definir \"pronto quando\"" }]
             Layout.fillWidth: true
             Layout.fillHeight: true
         }

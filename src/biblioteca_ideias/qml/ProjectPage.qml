@@ -224,6 +224,30 @@ ColumnLayout {
             }
         }
             ColumnLayout {
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+                    Controls.Button {
+                        text: "Contar o que aconteceu"
+                        onClicked: page.app.boardAI("atualizar", page.projectId)
+                    }
+                    Controls.Button {
+                        text: "Organizar com IA"
+                        onClicked: page.app.boardAI("organizar", page.projectId)
+                    }
+                    Controls.Button {
+                        text: "Revisar quadro"
+                        onClicked: page.app.boardAI("revisar", page.projectId)
+                    }
+                    Controls.Button {
+                        text: "Por onde começo?"
+                        onClicked: page.app.projectAI("comecar", "Por onde começo?", page.projectId)
+                    }
+                    Controls.Button {
+                        text: "Resumo da semana"
+                        onClicked: page.app.projectAI("semana", "Resumo da semana", page.projectId)
+                    }
+                }
                 TaskBoard {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -232,11 +256,19 @@ ColumnLayout {
                     tasks: page.project ? page.app.tasksOfProject(page.project.id) : []
                 }
             }
-        EntryList {
-            app: page.app
-            kind: "decisoes"
-            projectId: page.project ? page.project.id : ""
-            newLabel: "Nova decisão"
+        ColumnLayout {
+            Controls.Button {
+                text: "Revisar decisões com IA"
+                onClicked: page.app.projectAI("decisoes", "Revisão das decisões", page.projectId)
+            }
+            EntryList {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                app: page.app
+                kind: "decisoes"
+                projectId: page.project ? page.project.id : ""
+                newLabel: "Nova decisão"
+            }
         }
         EntryList {
             app: page.app

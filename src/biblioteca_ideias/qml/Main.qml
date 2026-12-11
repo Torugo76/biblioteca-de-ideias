@@ -755,115 +755,111 @@ Kirigami.ApplicationWindow {
                                 }
                             }
 
-                            ListView {
-                                id: ideaList
+                            Item {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                clip: true
-                                spacing: Kirigami.Units.smallSpacing
-                                model: columnCard.columnIdeas
-                                // Com o mouse, arrastar move o cartão; a roda continua rolando.
-                                interactive: false
-                                boundsBehavior: Flickable.StopAtBounds
-                                Controls.ScrollBar.vertical: Controls.ScrollBar {}
-                                WheelHandler {
-                                    target: null
-                                    onWheel: function(event) {
-                                        var limit = Math.max(0, ideaList.contentHeight - ideaList.height)
-                                        ideaList.contentY = Math.max(0, Math.min(
-                                            limit, ideaList.contentY - event.angleDelta.y / 2))
+                                ListView {
+                                    id: ideaList
+                                    anchors.fill: parent
+                                    clip: true
+                                    spacing: Kirigami.Units.smallSpacing
+                                    model: columnCard.columnIdeas
+                                    // Com o mouse, arrastar move o cartão; a roda continua rolando.
+                                    interactive: false
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    Controls.ScrollBar.vertical: Controls.ScrollBar {}
+                                    Controls.Label {
+                                        anchors.centerIn: parent
+                                        width: parent.width
+                                        horizontalAlignment: Text.AlignHCenter
+                                        wrapMode: Text.WordWrap
+                                        visible: ideaList.count === 0
+                                        text: "Arraste uma ideia para cá ou use o +"
+                                        color: Kirigami.Theme.disabledTextColor
                                     }
-                                }
-                                Controls.Label {
-                                    anchors.centerIn: parent
-                                    width: parent.width
-                                    horizontalAlignment: Text.AlignHCenter
-                                    wrapMode: Text.WordWrap
-                                    visible: ideaList.count === 0
-                                    text: "Arraste uma ideia para cá ou use o +"
-                                    color: Kirigami.Theme.disabledTextColor
-                                }
-                                delegate: Item {
-                                    id: slot
-                                    required property var modelData
-                                    width: ideaList.width - Kirigami.Units.smallSpacing
-                                    height: ideaCard.implicitHeight
+                                    delegate: Item {
+                                        id: slot
+                                        required property var modelData
+                                        width: ideaList.width - Kirigami.Units.smallSpacing
+                                        height: ideaCard.implicitHeight
 
-                                    Kirigami.AbstractCard {
-                                        id: ideaCard
-                                        readonly property var modelData: slot.modelData
-                                        width: slot.width
-                                        HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            visible: cardHover.hovered
-                                            color: "transparent"
-                                            radius: 6
-                                            border.color: Kirigami.Theme.highlightColor
-                                        }
-                                        Drag.keys: ["ideia"]
-                                        Drag.hotSpot.x: width / 2
-                                        Drag.hotSpot.y: height / 2
-                                        DragHandler {
-                                            onActiveChanged: {
-                                                if (active) ideaCard.Drag.active = true
-                                                else ideaCard.Drag.drop()
-                                            }
-                                        }
-                                        states: State {
-                                            when: ideaCard.Drag.active
-                                            ParentChange { target: ideaCard; parent: root.contentItem }
-                                            PropertyChanges { ideaCard.z: 10 }
-                                        }
-                                        contentItem: ColumnLayout {
-                                            spacing: Kirigami.Units.smallSpacing
+                                        Kirigami.AbstractCard {
+                                            id: ideaCard
+                                            readonly property var modelData: slot.modelData
+                                            width: slot.width
+                                            HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
                                             Rectangle {
-                                                readonly property var destination: root.destinationOf(modelData.id)
-                                                readonly property string companyId: destination
-                                                    ? (destination.empresa || destination.id) : modelData.empresa
-                                                visible: companyId !== ""
-                                                Layout.fillWidth: true
-                                                implicitHeight: 3
-                                                color: root.companyColor(companyId)
+                                                anchors.fill: parent
+                                                visible: cardHover.hovered
+                                                color: "transparent"
+                                                radius: 6
+                                                border.color: Kirigami.Theme.highlightColor
                                             }
-                                            Controls.Label {
-                                                text: modelData.titulo
-                                                font.bold: true
-                                                font.pixelSize: 15
-                                                Layout.fillWidth: true
-                                                wrapMode: Text.WordWrap
+                                            Drag.keys: ["ideia"]
+                                            Drag.hotSpot.x: width / 2
+                                            Drag.hotSpot.y: height / 2
+                                            DragHandler {
+                                                onActiveChanged: {
+                                                    if (active) ideaCard.Drag.active = true
+                                                    else ideaCard.Drag.drop()
+                                                }
                                             }
-                                            Controls.Label {
-                                                visible: text !== ""
-                                                text: root.cardSummary(modelData.resumo)
-                                                Layout.fillWidth: true
-                                                maximumLineCount: 3
-                                                elide: Text.ElideRight
-                                                wrapMode: Text.WordWrap
-                                                opacity: 0.82
+                                            states: State {
+                                                when: ideaCard.Drag.active
+                                                ParentChange { target: ideaCard; parent: root.contentItem }
+                                                PropertyChanges { ideaCard.z: 10 }
                                             }
-                                            Controls.Label {
-                                                readonly property var destination: root.destinationOf(modelData.id)
-                                                visible: destination !== null
-                                                Layout.fillWidth: true
-                                                elide: Text.ElideRight
-                                                text: destination ? "→ " + destination.titulo : ""
-                                                color: Kirigami.Theme.positiveTextColor
+                                            contentItem: ColumnLayout {
+                                                spacing: Kirigami.Units.smallSpacing
+                                                Rectangle {
+                                                    readonly property var destination: root.destinationOf(modelData.id)
+                                                    readonly property string companyId: destination
+                                                        ? (destination.empresa || destination.id) : modelData.empresa
+                                                    visible: companyId !== ""
+                                                    Layout.fillWidth: true
+                                                    implicitHeight: 3
+                                                    color: root.companyColor(companyId)
+                                                }
+                                                Controls.Label {
+                                                    text: modelData.titulo
+                                                    font.bold: true
+                                                    font.pixelSize: 15
+                                                    Layout.fillWidth: true
+                                                    wrapMode: Text.WordWrap
+                                                }
+                                                Controls.Label {
+                                                    visible: text !== ""
+                                                    text: root.cardSummary(modelData.resumo)
+                                                    Layout.fillWidth: true
+                                                    maximumLineCount: 3
+                                                    elide: Text.ElideRight
+                                                    wrapMode: Text.WordWrap
+                                                    opacity: 0.82
+                                                }
+                                                Controls.Label {
+                                                    readonly property var destination: root.destinationOf(modelData.id)
+                                                    visible: destination !== null
+                                                    Layout.fillWidth: true
+                                                    elide: Text.ElideRight
+                                                    text: destination ? "→ " + destination.titulo : ""
+                                                    color: Kirigami.Theme.positiveTextColor
+                                                }
+                                                CardMeta {
+                                                    Layout.fillWidth: true
+                                                    progress: modelData.progresso
+                                                }
+                                                Controls.Label {
+                                                    text: "Atualizada " + root.relativeDate(modelData.atualizada_em)
+                                                    Layout.fillWidth: true
+                                                    font.pixelSize: 11
+                                                    color: Kirigami.Theme.disabledTextColor
+                                                }
                                             }
-                                            CardMeta {
-                                                Layout.fillWidth: true
-                                                progress: modelData.progresso
-                                            }
-                                            Controls.Label {
-                                                text: "Atualizada " + root.relativeDate(modelData.atualizada_em)
-                                                Layout.fillWidth: true
-                                                font.pixelSize: 11
-                                                color: Kirigami.Theme.disabledTextColor
-                                            }
+                                            onClicked: root.openEditor(modelData)
                                         }
-                                        onClicked: root.openEditor(modelData)
                                     }
                                 }
+                                WheelScroll { list: ideaList }
                             }
                         }
                     }
@@ -1154,6 +1150,27 @@ Kirigami.ApplicationWindow {
         chatDialog.start(project || companyById(id))
     }
     ChatDialog { id: chatDialog }
+    BoardDialog { id: boardDialog }
+    function boardAI(mode, projectId) { boardDialog.start(mode, projectById(projectId)) }
+    function projectAI(kind, title, projectId) {
+        overviewDialog.recordId = projectId
+        overviewDialog.start(kind, title)
+    }
+    // Ação do cartão: a resposta é acrescentada à descrição da tarefa.
+    AiDialog {
+        id: taskDialogAI
+        property var task: null
+        onAppendRequested: function(text) {
+            backend.assistant.appendToTask(task.id, text, task.hash)
+        }
+    }
+    function taskAI(task, action) {
+        taskDialogAI.task = task
+        taskDialogAI.recordId = task.id
+        taskDialogAI.subject = task.titulo
+        taskDialogAI.body = task.corpo
+        taskDialogAI.start(action.chave, action.titulo)
+    }
     AiDialog { id: overviewDialog }
     DumpDialog { id: dumpDialog }
     function prioritize() { overviewDialog.start("prioridades", "O que fazer agora") }

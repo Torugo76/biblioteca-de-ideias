@@ -112,6 +112,10 @@ AI_ANALYSIS_LIMIT = 60_000
 
 # Pedidos que só aparecem em um tipo de registro.
 AI_EXTRA_PROMPTS = {
+    "pronto": (
+        "Escreva como saber que esta tarefa está pronta: uma seção \"## Pronto quando\" com até "
+        "5 itens verificáveis em checklist (\"- [ ] \")."
+    ),
     "decidir": (
         "Ajude a tomar esta decisão. Em Markdown: ## Opções, cada uma com prós, contras e o que "
         "precisa ser verdade para dar certo; ## Recomendação, com o motivo; ## O que ainda falta "
