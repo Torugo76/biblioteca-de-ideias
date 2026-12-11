@@ -124,6 +124,9 @@ Controls.Dialog {
         MarkdownEditor {
             id: bodyField
             subject: nameField.text
+            recordId: dialog.task ? dialog.task.id : dialog.projectId
+            extraKinds: [{ chave: "quebrar", titulo: "Quebrar em passos" },
+                         { chave: "rascunhar", titulo: "Rascunhar o que ela pede" }]
             Layout.fillWidth: true
             Layout.fillHeight: true
         }

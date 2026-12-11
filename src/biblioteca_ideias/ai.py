@@ -6,6 +6,7 @@ O pedido vai pela entrada padrão e a resposta volta como texto. Quem grava qual
 
 from __future__ import annotations
 
+import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -23,7 +24,9 @@ SYSTEM_PROMPT = (
 # --safe-mode ignora CLAUDE.md, skills, hooks e MCP; --tools "" retira todas as ferramentas.
 ARGUMENTS = [
     "-p", "--safe-mode", "--tools", "", "--strict-mcp-config",
-    "--disable-slash-commands", "--no-session-persistence", "--output-format", "text",
+    "--disable-slash-commands", "--no-session-persistence",
+    # Um evento por linha, para a resposta aparecer enquanto é escrita.
+    "--output-format", "stream-json", "--include-partial-messages", "--verbose",
     "--system-prompt", SYSTEM_PROMPT,
 ]
 
@@ -40,10 +43,27 @@ def find_claude() -> str:
     return str(local) if local.exists() else ""
 
 
+def read_line(line: str) -> tuple[str, str]:
+    """Classifica uma linha da saída: "parte", "fim", "erro", "" (ignorar) ou "texto" solto."""
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return "texto", line
+    if not isinstance(event, dict) or "type" not in event:
+        return "texto", line
+    if event["type"] == "stream_event":
+        delta = (event.get("event") or {}).get("delta") or {}
+        return ("parte", str(delta.get("text", ""))) if delta.get("type") == "text_delta" else ("", "")
+    if event["type"] == "result":
+        return ("erro" if event.get("is_error") else "fim"), str(event.get("result") or "")
+    return "", ""
+
+
 class AiRunner(QObject):
     """Um pedido por vez: um novo cancela o anterior."""
 
     finished = Signal(int, bool, str)  # número do pedido, deu certo, resposta ou aviso
+    progress = Signal(int, str)  # número do pedido, texto recebido até agora
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -73,11 +93,37 @@ class AiRunner(QObject):
             process.deleteLater()
             self.finished.emit(request, ok, text)
 
+        pending = bytearray()
+        state = {"partes": "", "solto": "", "fim": None, "erro": False}
+
+        def consume(last: bool = False) -> None:
+            pending.extend(bytes(process.readAllStandardOutput()))
+            lines = bytes(pending).split(b"\n")
+            rest = b"" if last else lines.pop()
+            pending.clear()
+            pending.extend(rest)
+            grew = False
+            for raw in lines:
+                kind, text = read_line(raw.decode("utf-8", "replace"))
+                if kind == "parte":
+                    state["partes"] += text
+                    grew = True
+                elif kind == "texto":
+                    state["solto"] += text + "\n"
+                elif kind in ("fim", "erro"):
+                    state["fim"] = text
+                    state["erro"] = kind == "erro"
+            if grew and process is self._process:
+                self.progress.emit(request, state["partes"])
+
         def ended(code: int, status: QProcess.ExitStatus) -> None:
             if process is not self._process:  # cancelado ou já respondido
                 return
-            answer = bytes(process.readAllStandardOutput()).decode("utf-8", "replace").strip()
-            if status == QProcess.ExitStatus.NormalExit and code == 0 and answer:
+            consume(last=True)
+            final = state["fim"] if state["fim"] is not None else state["solto"] or state["partes"]
+            answer = final.strip()
+            if (status == QProcess.ExitStatus.NormalExit and code == 0 and answer
+                    and not state["erro"]):
                 done(True, answer)
             else:
                 done(False, "O Claude não respondeu. Abra o terminal, rode “claude” e confira "
@@ -93,6 +139,8 @@ class AiRunner(QObject):
             if error == QProcess.ProcessError.FailedToStart:
                 done(False, "Não encontrei o Claude neste computador.")
 
+        process.readyReadStandardOutput.connect(
+            lambda: consume() if process is self._process else None)
         process.finished.connect(ended)
         process.errorOccurred.connect(failed)
         timer.timeout.connect(expired)

@@ -17,6 +17,7 @@ ColumnLayout {
     property bool canFill: false  // empresas e projetos: montar a descrição
     property bool canPlan: false  // projetos: sugerir tarefas junto
     property string about         // contexto extra para a IA
+    property var extraKinds: []   // pedidos próprios deste tipo de registro
     signal tasksPlanned(var titles)
     // O texto já aparece formatado; a prévia é opcional, ao lado se couber.
     readonly property bool wide: width >= 840
@@ -81,7 +82,7 @@ ColumnLayout {
                     onTriggered: aiDialog.start("completo", "Completar tudo")
                 }
                 Repeater {
-                    model: backend.aiPrompts
+                    model: editor.extraKinds.concat(backend.aiPrompts)
                     delegate: Controls.MenuItem {
                         required property var modelData
                         text: modelData.titulo

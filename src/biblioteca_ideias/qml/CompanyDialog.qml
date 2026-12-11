@@ -22,6 +22,7 @@ Controls.Dialog {
         bodyField.reset()
         nameField.text = item ? item.titulo : ""
         bodyField.text = item ? item.corpo : backend.companyBody
+        instructions.text = item ? item.instrucoes_ia : ""
         var index = item ? backend.companyStates.findIndex(function(s) { return s.chave === item.estado }) : 0
         stateCombo.currentIndex = Math.max(0, index)
         open()
@@ -42,7 +43,7 @@ Controls.Dialog {
     // Esc e Cancelar só descartam texto depois de confirmar.
     property string original
     function snapshot() {
-        return JSON.stringify([nameField.text, stateCombo.currentIndex, bodyField.text])
+        return JSON.stringify([nameField.text, stateCombo.currentIndex, bodyField.text, instructions.text])
     }
     function requestClose() {
         if (snapshot() === original) close()
@@ -65,6 +66,11 @@ Controls.Dialog {
                 model: backend.companyStates
                 textRole: "titulo"
             }
+        }
+        Controls.TextField {
+            id: instructions
+            Layout.fillWidth: true
+            placeholderText: "Instruções para a IA (opcional): público, tom, orçamento…"
         }
         MarkdownEditor {
             id: bodyField
@@ -108,6 +114,7 @@ Controls.Dialog {
                     if (id === "") {
                         dialog.problem = backend.notice
                     } else {
+                        backend.assistant.setInstructions(id, instructions.text)
                         dialog.close()
                         dialog.saved(id)
                     }

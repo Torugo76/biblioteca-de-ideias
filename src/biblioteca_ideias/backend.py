@@ -15,6 +15,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from . import __version__
 from .ai import AiRunner
+from .assistant import Assistant
 from .highlighter import MarkdownHighlighter
 from .storage import (
     COLUMNS, COMPANY_BODY, COMPANY_STATES, INITIAL_BODY, PROJECT_BODY, PROJECT_STATES,
@@ -109,6 +110,23 @@ começando por um verbo, sem repetir as que já existem.
 Até 5 perguntas cujas respostas mais melhorariam esta análise."""
 AI_ANALYSIS_LIMIT = 60_000
 
+# Pedidos que só aparecem em um tipo de registro.
+AI_EXTRA_PROMPTS = {
+    "decidir": (
+        "Ajude a tomar esta decisão. Em Markdown: ## Opções, cada uma com prós, contras e o que "
+        "precisa ser verdade para dar certo; ## Recomendação, com o motivo; ## O que ainda falta "
+        "saber. Não invente fatos."
+    ),
+    "quebrar": (
+        "Quebre esta tarefa em passos pequenos e verificáveis, em uma checklist Markdown "
+        "(\"- [ ] \"), na ordem de execução."
+    ),
+    "rascunhar": (
+        "Escreva o rascunho do que esta tarefa pede (texto, e-mail, roteiro, plano ou o que for), "
+        "pronto para revisar. Onde faltar informação, escreva \"(a definir)\"."
+    ),
+}
+
 
 COMPANY_COLORS = ("#e0526e", "#e8843c", "#d9b23a", "#4fb86a", "#35b3b0", "#4a90e2", "#8b6fe0", "#c86bc4")
 
@@ -152,6 +170,11 @@ class Backend(QObject):
     conflictsChanged = Signal()
 
     aiFinished = Signal(int, bool, str)
+    aiProgress = Signal(int, str)
+
+    @Property(QObject, constant=True)
+    def assistant(self) -> QObject:
+        return self._assistant
 
     def __init__(
         self,
@@ -185,6 +208,8 @@ class Backend(QObject):
         self._bootstrap: BootstrapCoordinator | None = None
         self._ai = AiRunner(self)
         self._ai.finished.connect(self.aiFinished)
+        self._ai.progress.connect(self.aiProgress)
+        self._assistant = Assistant(self)
         if vault is not None:
             self._initialize_store(sync_coordinator, auto_sync=False)
         elif vault_path.exists():
@@ -982,6 +1007,7 @@ class Backend(QObject):
     def askAI(self, kind: str, record_id: str, title: str, text: str, notes: str) -> int:
         """Envia o texto ao Claude. Nada é gravado: a resposta volta em aiFinished."""
         instructions = {key: body for key, _, body in AI_PROMPTS}
+        instructions.update(AI_EXTRA_PROMPTS)
         instructions.update(tarefas=AI_TASKS_PROMPT, preencher=AI_FILL_PROMPT,
                             completo=AI_COMPLETE_PROMPT)
         context = self._ai_context(record_id)
@@ -990,6 +1016,7 @@ class Backend(QObject):
         parts = [instructions[kind]]
         if context:
             parts.append(f"<contexto>\n{context}\n</contexto>")
+        parts += self._assistant.preferences(record_id)
         parts.append(f"<conteudo>\n# {title.strip()}\n\n{text.strip()}\n</conteudo>")
         if notes.strip():
             parts.append(f"Respostas e observações de quem pediu:\n{notes.strip()}")
@@ -1005,6 +1032,7 @@ class Backend(QObject):
             return 0
         kind, text = material
         parts = [AI_ANALYSIS_PROMPT.format(kind=kind), f"<conteudo>\n{text}\n</conteudo>"]
+        parts += self._assistant.preferences(record_id)
         if notes.strip():
             parts.append(f"Respostas e observações de quem pediu:\n{notes.strip()}")
         # Pedido mais pesado: modelo mais forte e mais tempo.
@@ -1077,7 +1105,12 @@ class Backend(QObject):
         records = {str(item["id"]): item for item in self._ideas + self._companies + self._projects}
         record = records.get(record_id)
         if record is None:
-            return ""
+            child = next((item for item in self._tasks + self._entries
+                          if str(item["id"]) == record_id), None)
+            if child is None:
+                return ""
+            parent = str(child.get("projeto") or child.get("empresa") or "")
+            return self._ai_context(parent) if parent in records else ""
         parts = []
         if record in self._ideas:
             parts.append(("Ideia", record))

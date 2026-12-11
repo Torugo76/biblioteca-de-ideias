@@ -228,6 +228,7 @@ class Idea:
             "responsavel": str(self.extra.get("responsavel") or ""),
             "diretoria": str(self.extra.get("diretoria") or ""),
             "prazo": str(self.extra.get("prazo") or ""),
+            "instrucoes_ia": str(self.extra.get("instrucoes_ia") or ""),
             "prioridade": str(self.extra.get("prioridade") or ""),
             "projeto": str(self.extra.get("projeto") or ""),
             "bloqueada_por": [str(item) for item in blockers] if isinstance(blockers, list) else [],

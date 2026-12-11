@@ -612,6 +612,21 @@ Kirigami.ApplicationWindow {
                 text: root.currentProject ? "› " + root.currentProject.titulo : ""
             }
             Item { Layout.fillWidth: true }
+            Controls.Button {
+                visible: root.page !== "ideias" && root.page === "visao"
+                text: "O que fazer agora"
+                onClicked: root.prioritize()
+            }
+            Controls.Button {
+                visible: root.page === "ideias"
+                text: "Triagem com IA"
+                onClicked: root.triage()
+            }
+            Controls.Button {
+                visible: root.page === "visao" || root.page === "ideias"
+                text: "Despejar e organizar"
+                onClicked: root.dump()
+            }
             Controls.CheckBox {
                 readonly property int promoted: backend.ideas.length - root.funnelIdeas.length
                 visible: root.page === "ideias" && (promoted > 0 || root.showPromoted)
@@ -1133,6 +1148,18 @@ Kirigami.ApplicationWindow {
         analysisDialog.start(project || companyById(id), project !== null)
     }
     AnalysisDialog { id: analysisDialog }
+
+    function chat(id) {
+        var project = projectById(id)
+        chatDialog.start(project || companyById(id))
+    }
+    ChatDialog { id: chatDialog }
+    AiDialog { id: overviewDialog }
+    DumpDialog { id: dumpDialog }
+    function prioritize() { overviewDialog.start("prioridades", "O que fazer agora") }
+    function triage() { overviewDialog.start("triagem", "Triagem da Incubadora") }
+    function dump() { dumpDialog.start() }
+    Shortcut { sequence: "Ctrl+Shift+N"; enabled: !root.dialogOpen; onActivated: root.dump() }
 
     SearchDialog {
         id: searchDialog

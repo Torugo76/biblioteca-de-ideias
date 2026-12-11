@@ -194,6 +194,10 @@ ColumnLayout {
             }
         }
         Controls.Button {
+            text: "Perguntar"
+            onClicked: page.app.chat(page.companyId)
+        }
+        Controls.Button {
             text: "Analisar com IA"
             onClicked: page.app.analyze(page.companyId)
         }

@@ -73,6 +73,9 @@ Controls.Dialog {
         MarkdownEditor {
             id: bodyField
             subject: nameField.text
+            recordId: dialog.entry ? dialog.entry.id : dialog.projectId || dialog.companyId
+            extraKinds: dialog.kind === "decisoes"
+                        ? [{ chave: "decidir", titulo: "Ajudar a decidir" }] : []
             Layout.fillWidth: true
             Layout.fillHeight: true
         }

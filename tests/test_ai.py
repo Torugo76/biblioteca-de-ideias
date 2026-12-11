@@ -82,6 +82,82 @@ class AiTest(unittest.TestCase):
         for part in ("Volume por aplicativo.", "## Escopo", "TODAS as", "---TAREFAS---"):
             self.assertIn(part, text)
 
+    def test_answer_arrives_in_pieces(self) -> None:
+        lines = [
+            '{"type":"system","subtype":"init"}',
+            '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"Olá "}}}',
+            '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"mundo"}}}',
+            '{"type":"result","is_error":false,"result":"Olá mundo"}',
+        ]
+        self.fake("cat >/dev/null\n" + "\n".join(f"echo '{line}'; sleep 0.1" for line in lines))
+        pieces: list = []
+        self.backend.aiProgress.connect(lambda number, text: pieces.append(text))
+        _, _, ok, text = self.wait(lambda: self.backend.askAI("criticar", "", "a", "b", ""))
+        self.assertEqual((ok, text), (True, "Olá mundo"))
+        self.assertIn("Olá ", pieces)
+        self.backend.aiFinished.disconnect()
+        self.fake("""cat >/dev/null; echo '{"type":"result","is_error":true,"result":"limite"}'""")
+        _, _, ok, _ = self.wait(lambda: self.backend.askAI("criticar", "", "a", "b", ""))
+        self.assertFalse(ok)
+
+    def test_company_instructions_go_with_requests(self) -> None:
+        company = self.backend.saveCompany("", "Acme", "ideia", "Pão.\n", "")
+        project = self.backend.saveProject("", "Site", company, "em-andamento", "x\n", "", "")
+        task = self.backend.saveTask("", "Logo", project, "a-fazer", "y", "", [])
+        self.assertTrue(self.backend.assistant.setInstructions(company, "Tom informal.\n---\nSem gírias."))
+        self.assertEqual(self.backend.companies[0]["instrucoes_ia"], "Tom informal.\n---\nSem gírias.")
+        self.assertEqual(self.backend.companies[0]["corpo"], "Pão.\n")
+        self.fake("cat")
+        for ask in (lambda: self.backend.askAI("quebrar", task, "Logo", "y", ""),
+                    lambda: self.backend.analyze(project, ""),
+                    lambda: self.backend.assistant.askChat(project, [{"quem": "Você", "texto": "oi"}], "e aí?")):
+            _, _, ok, text = self.wait(ask)
+            self.assertTrue(ok)
+            self.assertIn("Tom informal.", text)
+            self.assertIn("Pão.", text)
+            self.backend.aiFinished.disconnect()
+
+    def test_overviews(self) -> None:
+        assistant = self.backend.assistant
+        self.assertEqual(assistant.askOverview("triagem", ""), 0)
+        self.assertEqual(assistant.askOverview("outro", ""), 0)
+        company = self.backend.saveCompany("", "Acme", "ideia", "Pão.\n", "")
+        self.backend.createIdea("Entrega em casa", "de manhã")
+        self.fake("cat")
+        _, _, _, text = self.wait(lambda: assistant.askOverview("triagem", ""))
+        self.assertIn("Entrega em casa", text)
+        self.backend.aiFinished.disconnect()
+        _, _, _, text = self.wait(lambda: assistant.askOverview("prioridades", ""))
+        self.assertIn("Acme", text)
+        self.assertTrue(company)
+
+    def test_dump_is_read_and_created(self) -> None:
+        assistant = self.backend.assistant
+        company = self.backend.saveCompany("", "Acme", "ideia", "x\n", "")
+        project = self.backend.saveProject("", "Site", company, "em-andamento", "x\n", "", "")
+        items = assistant.parseDump(
+            'Aqui: [{"tipo":"tarefa","titulo":"Comprar domínio","destino":"Acme › Site"},'
+            '{"tipo":"decisão","titulo":"Qual cor?","destino":"Acme"},'
+            '{"tipo":"documento","titulo":"Ata","texto":"nota","destino":"Acme › Site"},'
+            '{"tipo":"??","titulo":"Vender bolo","destino":"nada"},{"titulo":""}]')
+        self.assertEqual([i["tipo"] for i in items], ["tarefa", "decisao", "documento", "ideia"])
+        self.assertEqual([i["destino"] for i in items], [project, company, project, ""])
+        for item in items:
+            self.assertTrue(assistant.createItem(item["tipo"], item["titulo"], item["texto"], item["destino"]))
+        self.assertEqual(len(self.backend.tasks), 1)
+        self.assertEqual(len(self.backend.ideas), 1)
+        self.assertEqual(len(self.backend.entries), 2)
+        self.assertFalse(assistant.createItem("tarefa", "sem projeto", "", company))
+        self.assertFalse(assistant.createItem("decisao", "sem destino", "", ""))
+        self.assertEqual(assistant.parseDump("não sei"), [])
+
+    def test_analysis_is_kept_as_document(self) -> None:
+        company = self.backend.saveCompany("", "Acme", "ideia", "x\n", "")
+        self.assertTrue(self.backend.assistant.saveAnalysis(company, "texto\n---DIAGNOSTICO---\nparado"))
+        document = self.backend.entries[0]
+        self.assertIn("Análise de Acme", document["titulo"])
+        self.assertIn("# Diagnostico", document["corpo"])
+
     def test_failure_is_reported(self) -> None:
         self.fake("exit 1")
         _, _, ok, text = self.wait(lambda: self.backend.askAI("criticar", "", "Ideia", "texto", ""))

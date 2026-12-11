@@ -15,6 +15,8 @@ Controls.Dialog {
     property string problem: ""
     property bool applied: false
     property bool created: false
+    property bool saved: false
+    property string partial: ""
     readonly property bool busy: request > 0
     // Tarefa precisa de um projeto: na empresa, escolhe-se qual.
     readonly property var targets: !record ? [] : isProject ? [record]
@@ -39,6 +41,8 @@ Controls.Dialog {
 
     function ask(extra) {
         problem = ""
+        partial = ""
+        saved = false
         var previous = extra && answer ? "Sua análise anterior:\n" + answer + "\n\n" : ""
         report = null
         chosen = []
@@ -73,6 +77,9 @@ Controls.Dialog {
 
     Connections {
         target: backend
+        function onAiProgress(number, text) {
+            if (number === dialog.request) dialog.partial = text
+        }
         function onAiFinished(number, ok, text) {
             if (number !== dialog.request) return
             dialog.request = 0
@@ -186,7 +193,22 @@ Controls.Dialog {
             Reading { text: dialog.report ? backend.safePreviewMarkdown(dialog.report.perguntas) : "" }
             Reading { text: dialog.record ? backend.safePreviewMarkdown(dialog.record.corpo) : "" }
         }
-        Item { Layout.fillHeight: true; visible: dialog.report === null }
+        Controls.ScrollView {
+            id: live
+            visible: dialog.report === null
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentWidth: availableWidth
+            clip: true
+            TextEdit {
+                width: live.availableWidth
+                text: dialog.partial
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.Wrap
+                readOnly: true
+                color: Kirigami.Theme.textColor
+            }
+        }
         RowLayout {
             Controls.TextField {
                 id: notes
@@ -203,6 +225,12 @@ Controls.Dialog {
             }
         }
         RowLayout {
+            Controls.Button {
+                flat: true
+                text: dialog.saved ? "Guardada em Documentos" : "Guardar análise"
+                enabled: !dialog.saved && dialog.report !== null
+                onClicked: dialog.saved = backend.assistant.saveAnalysis(dialog.record.id, dialog.answer)
+            }
             Item { Layout.fillWidth: true }
             Controls.Button { text: "Fechar"; onClicked: dialog.close() }
             Controls.Button {

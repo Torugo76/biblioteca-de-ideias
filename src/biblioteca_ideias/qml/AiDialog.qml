@@ -18,6 +18,8 @@ Controls.Dialog {
     property string problem: ""
     property var tasks: []
     property var chosen: []
+    property string partial: ""
+    readonly property bool overview: kind === "prioridades" || kind === "triagem"
     readonly property bool busy: request > 0
     readonly property bool listing: kind === "tarefas"
     readonly property bool complete: kind === "completo"
@@ -45,9 +47,11 @@ Controls.Dialog {
 
     function ask(extra) {
         problem = ""
+        partial = ""
         var previous = extra && answer ? "Sua resposta anterior:\n" + answer + "\n\n" : ""
         var background = about ? about + "\n\n" : ""
-        request = backend.askAI(kind, recordId, subject, body, background + previous + extra)
+        request = overview ? backend.assistant.askOverview(kind, previous + extra)
+            : backend.askAI(kind, recordId, subject, body, background + previous + extra)
         if (request === 0) problem = "Escreva algo antes de pedir ajuda."
     }
 
@@ -55,6 +59,9 @@ Controls.Dialog {
 
     Connections {
         target: backend
+        function onAiProgress(number, text) {
+            if (number === dialog.request) dialog.partial = text
+        }
         function onAiFinished(number, ok, text) {
             if (number !== dialog.request) return
             dialog.request = 0
@@ -84,7 +91,8 @@ Controls.Dialog {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             opacity: 0.6
-            text: "Este texto e o que está ligado a ele são enviados à Anthropic pelo seu Claude."
+            text: dialog.overview ? "Um resumo das suas empresas, projetos e ideias é enviado à Anthropic."
+                  : "Este texto e o que está ligado a ele são enviados à Anthropic pelo seu Claude."
         }
         RowLayout {
             visible: dialog.busy
@@ -107,10 +115,11 @@ Controls.Dialog {
             ColumnLayout {
                 width: scroll.availableWidth
                 TextEdit {
-                    visible: !dialog.listing && dialog.answer !== ""
+                    visible: text !== ""
                     Layout.fillWidth: true
-                    text: dialog.listing ? "" : dialog.answer
-                    textFormat: TextEdit.PlainText
+                    text: dialog.busy ? dialog.partial : dialog.listing ? ""
+                          : dialog.overview ? backend.safePreviewMarkdown(dialog.answer) : dialog.answer
+                    textFormat: dialog.overview && !dialog.busy ? TextEdit.MarkdownText : TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                     readOnly: true
                     selectByMouse: true
@@ -171,7 +180,7 @@ Controls.Dialog {
             Item { Layout.fillWidth: true }
             Controls.Button { text: "Fechar"; onClicked: dialog.close() }
             Controls.Button {
-                visible: !dialog.listing
+                visible: !dialog.listing && !dialog.overview
                 highlighted: true
                 text: dialog.replaces ? "Substituir o texto" : "Acrescentar ao final"
                 enabled: !dialog.busy && dialog.answer !== ""
