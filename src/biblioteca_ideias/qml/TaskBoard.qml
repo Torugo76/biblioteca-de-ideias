@@ -50,6 +50,7 @@ Item {
 
                 DropArea {
                     id: dropArea
+                    keys: ["tarefa"]
                     anchors.fill: parent
                     onDropped: function(drop) { board.move(drop.source.task, column.modelData.chave) }
                 }
@@ -89,6 +90,7 @@ Item {
                                 id: card
                                 readonly property var task: slot.modelData
                                 width: slot.width
+                                Drag.keys: ["tarefa"]
                                 Drag.hotSpot.x: width / 2
                                 Drag.hotSpot.y: height / 2
                                 onClicked: board.app.openTask(task, "")
@@ -107,8 +109,16 @@ Item {
                                 }
 
                                 contentItem: RowLayout {
+                                    Rectangle {
+                                        readonly property var project: board.app.projectById(card.task.projeto)
+                                        Layout.fillHeight: true
+                                        implicitWidth: 4
+                                        radius: 2
+                                        color: board.app.companyColor(project ? project.empresa : "")
+                                    }
                                     ColumnLayout {
                                         Layout.fillWidth: true
+                                        CardMeta { Layout.fillWidth: true; progress: card.task.progresso }
                                         Controls.Label {
                                             Layout.fillWidth: true
                                             text: card.task.titulo
@@ -128,6 +138,15 @@ Item {
                                             text: directorate ? directorate.titulo : ""
                                             elide: Text.ElideRight
                                             opacity: 0.7
+                                        }
+                                        Controls.Label {
+                                            visible: text !== ""
+                                            Layout.fillWidth: true
+                                            text: [board.app.dueLabel(card.task), board.app.priorityLabel(card.task)]
+                                                  .filter(function(part) { return part }).join(" · ")
+                                            elide: Text.ElideRight
+                                            color: board.app.isOverdue(card.task) ? Kirigami.Theme.negativeTextColor
+                                                                                  : Kirigami.Theme.textColor
                                         }
                                         Controls.Label {
                                             visible: board.app.isBlocked(card.task)

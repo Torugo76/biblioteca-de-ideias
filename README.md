@@ -1,19 +1,24 @@
-# Biblioteca de Ideias
+# Matriz
 
-Aplicativo desktop para Fedora KDE que organiza ideias em um quadro Kanban e grava cada cartão como Markdown legível no cofre local.
+Aplicativo desktop para Fedora KDE que organiza suas empresas, projetos e ideias, gravando cada registro como Markdown legível no cofre local. Antes chamado Biblioteca de Ideias; a pasta do cofre, o comando e o repositório mantêm o nome antigo.
 
 ## O que já funciona
 
 - interface em português com Kirigami;
 - colunas Entrada, Avaliando, Planejada, Em andamento e Arquivada;
-- barra lateral com Visão geral, Ideias e Empresas; página de cada empresa e ligação de ideias a ela;
+- barra lateral em árvore (Início, Incubadora, empresas e projetos): abrir e fechar, botão direito para editar, mudar cor ou excluir, largura ajustável e arrastar um projeto para outra empresa;
+- Início em mapa, com cada empresa, o andamento dos projetos e avisos de tarefas atrasadas e decisões pendentes;
+- páginas de empresa e projeto com próximos passos, criação rápida de tarefa, concluir com desfazer e começar;
+- prazo e prioridade nas tarefas; cor e fase da empresa e estado do projeto mudam direto no cabeçalho;
+- atalhos de navegação: Ctrl+1 Início, Ctrl+2 Incubadora, Alt+Esquerda volta;
 - projetos dentro das empresas; uma ideia pode virar empresa (esboço inicial) ou projeto, e então sai do funil sem mudar de arquivo;
 - tarefas por projeto, com dependências e quadro do projeto ou da empresa (arrastar ou menu ⋯);
 - diretorias por empresa (filtro no quadro), decisões e documentos por empresa ou projeto;
 - criação, edição e movimentação de ideias;
 - quadro responsivo, contadores por coluna e cartões com data;
-- editor Markdown com prévia ao lado, listas que continuam no Enter e atalhos: Ctrl+T título, Ctrl+L lista, Ctrl+Shift+L checklist, Ctrl+B negrito, Ctrl+S salvar, Ctrl+N nova ideia;
+- editor que mostra títulos, negrito, itálico e listas já formatados enquanto se digita (o arquivo continua Markdown), com prévia opcional, listas que continuam no Enter e atalhos: Ctrl+T título, Ctrl+L lista, Ctrl+Shift+L checklist, Ctrl+B negrito, Ctrl+S salvar, Ctrl+N nova ideia;
 - botão de nova ideia em cada coluna e versão visível no topo;
+- busca geral (Ctrl+K), cartões com cor da empresa e progresso do checklist, checklist clicável no editor e barra lateral recolhível (Ctrl+\);
 - Ajuda de IA no editor: copia o texto com um pedido pronto para colar em um assistente; o aplicativo não envia nada;
 - preservação do corpo integral e de seções personalizadas;
 - tela de configurações com caminho real, abertura segura e quantidade de ideias;
@@ -42,7 +47,7 @@ chmod +x packaging/install-local.sh packaging/uninstall-local.sh
 ./packaging/install-local.sh
 ```
 
-Depois, procure por **Biblioteca de Ideias** no menu de aplicativos. Para executar durante o desenvolvimento:
+Depois, procure por **Matriz** no menu de aplicativos. Para executar durante o desenvolvimento:
 
 ```bash
 PYTHONPATH=src python3 -m biblioteca_ideias.app

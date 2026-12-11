@@ -236,6 +236,19 @@ class CompaniesTest(unittest.TestCase):
         self.assertEqual(shown.strip(), "corpo")
         self.assertIn("# Outro", self.backend.pageMarkdown("app", "# Outro\n\ncorpo"))
 
+    def test_search_ignores_accents_and_ranks_titles_first(self) -> None:
+        company = self.company("Padaria Pão")
+        self.project(company, "Site")
+        self.assertTrue(self.backend.createIdea("Outra", "falar com a padaria sobre pao"))
+        found = self.backend.search("PAO padaria")
+        self.assertEqual([item["tipo"] for item in found], ["Empresa", "Ideia"])
+        self.assertEqual(self.backend.search("   "), [])
+        self.assertEqual(self.backend.search("inexistente"), [])
+
+    def test_checklist_progress_ignores_blank_items(self) -> None:
+        self.assertTrue(self.backend.createIdea("A", "- [x] um\n- [ ] dois\n- [ ]\n"))
+        self.assertEqual(self.backend.ideas[0]["progresso"], "1/2")
+
     def test_screen_loads_without_qml_errors(self) -> None:
         # Em outro processo: a tela exige QGuiApplication, e os demais testes já
         # podem ter criado um QCoreApplication neste.

@@ -24,6 +24,23 @@ Controls.Dialog {
     }
     // Diretoria removida da pasta continua vinculada até o usuário escolher outra.
     property string missingDirectorate: ""
+    // Valor escrito à mão fora do padrão é mantido enquanto não for trocado.
+    property string missingPriority: ""
+    readonly property var priorities: [{ id: "", titulo: "Nenhuma" }, { id: "alta", titulo: "Alta" },
+                                       { id: "media", titulo: "Média" }, { id: "baixa", titulo: "Baixa" }]
+
+    // dd/mm/aaaa na tela, AAAA-MM-DD no arquivo.
+    function shownDate(iso) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+        return m ? m[3] + "/" + m[2] + "/" + m[1] : iso
+    }
+    function storedDate(text) {
+        var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text.trim())
+        return m ? m[3] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2) : text.trim()
+    }
+    function priorityValue() {
+        return priorityCombo.currentIndex > 0 ? priorities[priorityCombo.currentIndex].id : missingPriority
+    }
 
     modal: true
     closePolicy: Controls.Popup.NoAutoClose
@@ -40,6 +57,10 @@ Controls.Dialog {
         var found = directorateCombo.model.findIndex(function(d) { return d.id === wanted })
         missingDirectorate = found < 0 ? wanted : ""
         directorateCombo.currentIndex = Math.max(0, found)
+        deadlineField.text = item ? shownDate(item.prazo) : ""
+        var level = item ? priorities.findIndex(function(p) { return p.id === item.prioridade }) : 0
+        missingPriority = level < 0 ? item.prioridade : ""
+        priorityCombo.currentIndex = Math.max(0, level)
         bodyField.text = item ? item.corpo : backend.taskBody
         stateCombo.currentIndex = Math.max(0, backend.taskStates.findIndex(
             function(s) { return item && s.chave === item.estado }))
@@ -51,7 +72,7 @@ Controls.Dialog {
     // Esc e Cancelar só descartam texto depois de confirmar.
     property string original
     function snapshot() {
-        return JSON.stringify([nameField.text, stateCombo.currentIndex, directorateCombo.currentIndex, dialog.blockers.slice().sort(), bodyField.text])
+        return JSON.stringify([nameField.text, stateCombo.currentIndex, directorateCombo.currentIndex, dialog.blockers.slice().sort(), bodyField.text, deadlineField.text, priorityCombo.currentIndex])
     }
     function requestClose() {
         if (snapshot() === original) close()
@@ -81,6 +102,23 @@ Controls.Dialog {
                 model: [{ id: "", titulo: "Nenhuma" }].concat(dialog.directorates)
                 textRole: "titulo"
                 onActivated: dialog.missingDirectorate = ""
+            }
+        }
+        RowLayout {
+            Controls.Label { text: "Prazo" }
+            Controls.TextField {
+                id: deadlineField
+                Layout.preferredWidth: 140
+                placeholderText: "dd/mm/aaaa"
+                Accessible.name: "Prazo, dia, mês e ano"
+            }
+            Controls.Label { text: "Prioridade" }
+            Controls.ComboBox {
+                id: priorityCombo
+                Layout.preferredWidth: 140
+                model: dialog.priorities
+                textRole: "titulo"
+                onActivated: dialog.missingPriority = ""
             }
         }
         MarkdownEditor {
@@ -145,7 +183,8 @@ Controls.Dialog {
                         dialog.task ? dialog.task.hash : "", dialog.blockers,
                         directorateCombo.currentIndex > 0
                             ? directorateCombo.model[directorateCombo.currentIndex].id
-                            : dialog.missingDirectorate)
+                            : dialog.missingDirectorate,
+                        dialog.storedDate(deadlineField.text), dialog.priorityValue())
                     if (id === "") dialog.problem = backend.notice
                     else dialog.close()
                 }

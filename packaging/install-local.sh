@@ -21,5 +21,5 @@ fi
 if command -v kbuildsycoca6 >/dev/null 2>&1; then
   kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
 fi
-echo "Biblioteca de Ideias instalada no menu de aplicativos."
+echo "Matriz instalada no menu de aplicativos."
 

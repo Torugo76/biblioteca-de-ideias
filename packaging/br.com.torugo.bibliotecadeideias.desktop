@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Version=1.5
-Name=Biblioteca de Ideias
-Comment=Organize ideias em um quadro Kanban local
+Name=Matriz
+Comment=Organize suas empresas, projetos e ideias
 TryExec=biblioteca-de-ideias
 Exec=biblioteca-de-ideias
 Icon=br.com.torugo.bibliotecadeideias

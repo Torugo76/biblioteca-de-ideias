@@ -7,10 +7,13 @@ import "lists.js" as Lists
 // Editor usado por ideias, empresas, projetos e tarefas.
 ColumnLayout {
     id: editor
-    property alias text: area.text
+    // Não é alias: repintar a formatação emite textChanged sem mudar o texto,
+    // e isso não pode contar como edição.
+    property string text
+    onTextChanged: if (area.text !== text) area.text = text
     property alias placeholderText: area.placeholderText
     property string subject  // título do registro, usado na ajuda de IA
-    // Com largura suficiente, texto e prévia ficam lado a lado.
+    // O texto já aparece formatado; a prévia é opcional, ao lado se couber.
     readonly property bool wide: width >= 840
     default property alias extraControls: extras.data
     spacing: Kirigami.Units.smallSpacing
@@ -42,11 +45,12 @@ ColumnLayout {
         focusPolicy: Qt.NoFocus
     }
 
-    // Em janela estreita, os campos extras descem para a segunda linha.
-    GridLayout {
-        Layout.fillWidth: true
-        columns: editor.wide ? 2 : 1
-        RowLayout {
+    // Campos do registro numa linha, formatação em outra: juntos estouravam o diálogo.
+    RowLayout {
+        id: extras
+    }
+
+    RowLayout {
         Tool { text: "Título"; hint: "Ctrl+T"; onClicked: editor.prefixLine("## ") }
         Tool { text: "Lista"; hint: "Ctrl+L"; onClicked: editor.prefixLine("- ") }
         Tool { text: "Checklist"; hint: "Ctrl+Shift+L"; onClicked: editor.prefixLine("- [ ] ") }
@@ -71,13 +75,8 @@ ColumnLayout {
         Controls.Label { id: copied; visible: false; text: "Copiado"; opacity: 0.7 }
         Controls.CheckBox {
             id: previewToggle
-            visible: !editor.wide
             text: "Ver prévia"
-        }
-        }
-        RowLayout {
-            id: extras
-            Layout.alignment: editor.wide ? Qt.AlignRight : Qt.AlignLeft
+            focusPolicy: Qt.NoFocus
         }
     }
 
@@ -91,6 +90,28 @@ ColumnLayout {
             Layout.preferredWidth: 1
             Controls.TextArea {
                 id: area
+                TapHandler {
+                    onTapped: function(point) {
+                        var change = Lists.toggle(area.text,
+                            area.positionAt(point.position.x, point.position.y))
+                        if (change === null) return
+                        var cursor = area.cursorPosition
+                        area.remove(change.start, change.start + 1)
+                        area.insert(change.start, change.insert)
+                        area.cursorPosition = cursor
+                    }
+                }
+                // Aparência apenas: o Markdown digitado não é reescrito.
+                property var formatter: null
+                onTextChanged: editor.text = text
+                Component.onCompleted: formatter = backend.liveFormat(textDocument)
+                function markLine() {
+                    if (formatter)
+                        formatter.setActiveLine(activeFocus
+                            ? text.substring(0, cursorPosition).split("\n").length - 1 : -1)
+                }
+                onCursorPositionChanged: Qt.callLater(markLine)
+                onActiveFocusChanged: Qt.callLater(markLine)
                 wrapMode: TextEdit.Wrap
                 selectByMouse: true
                 Keys.onPressed: function(event) {
@@ -113,7 +134,7 @@ ColumnLayout {
         }
         Controls.ScrollView {
             id: preview
-            visible: editor.wide || previewToggle.checked
+            visible: previewToggle.checked
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredWidth: 1

@@ -34,6 +34,7 @@ ColumnLayout {
         }
         Controls.Button {
             visible: section.candidates.length > 0
+            flat: true
             text: "Ligar ideia de origem ▾"
             onClicked: ideaMenu.open()
             Controls.Menu {

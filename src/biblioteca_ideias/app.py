@@ -15,7 +15,9 @@ from .storage import StorageError
 
 def main() -> int:
     QCoreApplication.setOrganizationName("Torugo")
+    # Nome interno antigo: define a pasta do cofre. O nome exibido é "Matriz".
     QCoreApplication.setApplicationName("Biblioteca de Ideias")
+    QGuiApplication.setApplicationDisplayName("Matriz")
     QCoreApplication.setApplicationVersion(__version__)
     QGuiApplication.setDesktopFileName(APP_ID)
 

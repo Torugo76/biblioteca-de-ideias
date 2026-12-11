@@ -24,3 +24,13 @@ function enter(text, cursor) {
         insert: "\n" + match[1] + marker + (match[3] ? " [ ]" : "") + " "
     }
 }
+
+// Clique em "[ ]" ou "[x]": devolve {start, insert} para trocar a marca, ou null.
+function toggle(text, position) {
+    var start = text.lastIndexOf("\n", position - 1) + 1
+    var match = /^(\s*[-*+] +)\[([ xX])\]/.exec(text.substring(start))
+    if (!match) return null
+    var open = start + match[1].length
+    if (position < open || position > open + 3) return null
+    return { start: open + 1, insert: match[2] === " " ? "x" : " " }
+}

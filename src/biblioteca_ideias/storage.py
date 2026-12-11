@@ -196,7 +196,17 @@ class Idea:
     def summary(self) -> str:
         match = SECTION.search(self.body)
         value = match.group(1).strip() if match else self.body.strip()
+        # No cartão, checklist vira quadradinho e os sinais de formatação somem.
+        value = re.sub(r"(?m)^[ \t]*[-*+][ \t]+\[[xX]\]", "☑", value)
+        value = re.sub(r"(?m)^[ \t]*[-*+][ \t]+\[ \]", "☐", value)
+        value = re.sub(r"(?m)^#{1,6}[ \t]+|\*\*|`", "", value)
         return " ".join(value.split())[:240]
+
+    @property
+    def progress(self) -> str:
+        """Checklist feito/total; itens em branco do modelo não contam."""
+        marks = re.findall(r"(?m)^[ \t]*[-*+][ \t]+\[([ xX])\][ \t]+\S", self.body)
+        return f"{sum(mark != ' ' for mark in marks)}/{len(marks)}" if marks else ""
 
     def as_dict(self) -> dict[str, object]:
         blockers = self.extra.get("bloqueada_por")
@@ -210,11 +220,15 @@ class Idea:
             "atualizada_em": self.updated_at,
             "hash": self.content_hash,
             "arquivo": self.path.name,
+            "progresso": self.progress,
             "empresa": str(self.extra.get("empresa") or ""),
+            "cor": str(self.extra.get("cor") or ""),
             "estado": str(self.extra.get("estado") or ""),
             "ideia_origem": str(self.extra.get("ideia_origem") or ""),
             "responsavel": str(self.extra.get("responsavel") or ""),
             "diretoria": str(self.extra.get("diretoria") or ""),
+            "prazo": str(self.extra.get("prazo") or ""),
+            "prioridade": str(self.extra.get("prioridade") or ""),
             "projeto": str(self.extra.get("projeto") or ""),
             "bloqueada_por": [str(item) for item in blockers] if isinstance(blockers, list) else [],
         }
@@ -273,7 +287,7 @@ def parse_format(data: bytes) -> int:
         raise StorageError("A versão de formato do cofre é ilegível.") from exc
     if version > FORMAT_VERSION:
         raise StorageError(
-            "O cofre foi gravado por uma versão mais nova. Atualize a Biblioteca de Ideias."
+            "O cofre foi gravado por uma versão mais nova. Atualize a Matriz."
         )
     return version
 
@@ -425,7 +439,7 @@ class MarkdownStore:
             raise InvalidIdeaError(f"Markdown sem cabeçalho válido: {path.name}")
         try:
             meta = yaml.safe_load(match.group(1))
-        except yaml.YAMLError as exc:
+        except (yaml.YAMLError, ValueError) as exc:
             raise InvalidIdeaError(f"Cabeçalho YAML inválido: {path.name}") from exc
         if not isinstance(meta, dict):
             raise InvalidIdeaError(f"Cabeçalho inválido: {path.name}")

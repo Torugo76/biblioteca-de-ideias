@@ -38,6 +38,15 @@ class ListContinuationTest(unittest.TestCase):
         self.assertEqual(self.press("- [ ]|"), "")
         self.assertEqual(self.press("2. |\nfim"), "\nfim")
 
+    def test_click_toggles_only_inside_the_box(self) -> None:
+        toggle = self.engine.globalObject().property("toggle")
+        change = toggle.call(["a\n- [ ] x", 5])
+        self.assertEqual((change.property("start").toInt(), change.property("insert").toString()),
+                         (5, "x"))
+        self.assertEqual(toggle.call(["- [x] y", 3]).property("insert").toString(), " ")
+        self.assertTrue(toggle.call(["- [ ] y", 7]).isNull())
+        self.assertTrue(toggle.call(["texto [ ]", 7]).isNull())
+
     def test_leaves_normal_enter_alone(self) -> None:
         for text in ("texto|", "|- um", "-|", "-semespaco|", "```\n- código|", "**negrito**|"):
             with self.subTest(text=text):

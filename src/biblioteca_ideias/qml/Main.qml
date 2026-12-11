@@ -10,9 +10,10 @@ Kirigami.ApplicationWindow {
     minimumWidth: 760
     minimumHeight: 560
     visible: true
-    title: "Biblioteca de Ideias"
+    title: "Matriz"
 
     property var selectedIdea: ({})
+    property bool sidebarShown: true
     // "visao", "ideias" ou o id de uma empresa ou de um projeto
     property string page: "visao"
     readonly property var currentCompany: backend.companies.find(function(c) { return c.id === root.page }) || null
@@ -88,7 +89,7 @@ Kirigami.ApplicationWindow {
         }
         if (wasOpen) page = parent
         if (deleteDialog.source === editorDialog) editorDialog.dirty = false
-        deleteDialog.source.close()
+        if (deleteDialog.source) deleteDialog.source.close()  // a barra lateral não abre janela
         deleteDialog.close()
     }
 
@@ -139,6 +140,37 @@ Kirigami.ApplicationWindow {
         }).filter(function(line) { return line }).join("\n")
     }
 
+    // Cor estável por empresa, derivada do identificador.
+    function companyColor(companyId) {
+        if (!companyId) return "transparent"
+        var company = companyById(companyId)
+        // Cor escrita à mão fora da lista é ignorada.
+        if (company && backend.companyColors.indexOf(company.cor) >= 0) return Qt.lighter(company.cor, 1.0)
+        var hue = parseInt(companyId.replace(/-/g, "").slice(0, 6), 16) % 360
+        return Qt.hsla(hue / 360, 0.6, 0.55, 1)
+    }
+
+    function openResult(item) {
+        if (item.tipo === "Empresa" || item.tipo === "Projeto") page = item.id
+        else if (item.tipo === "Tarefa") openTask(item, "")
+        else if (item.tipo === "Ideia") openEditor(item)
+        else openEntry(item.status, item, "", "")
+    }
+
+    readonly property bool dialogOpen: editorDialog.visible || companyDialog.visible
+        || projectDialog.visible || taskDialog.visible || entryDialog.visible
+        || searchDialog.visible
+
+    Shortcut {
+        sequence: "Ctrl+K"
+        enabled: backend.ready && !root.dialogOpen
+        onActivated: searchDialog.start()
+    }
+    Shortcut { sequence: "Ctrl+\\"; onActivated: root.sidebarShown = !root.sidebarShown }
+    Shortcut { sequence: "Ctrl+1"; enabled: !root.dialogOpen; onActivated: root.page = "visao" }
+    Shortcut { sequence: "Ctrl+2"; enabled: !root.dialogOpen; onActivated: root.page = "ideias" }
+    Shortcut { sequence: "Alt+Left"; enabled: !root.dialogOpen; onActivated: root.goBack() }
+
     function ideasOf(companyId) {
         return backend.ideas.filter(function(item) { return item.empresa === companyId })
     }
@@ -147,6 +179,150 @@ Kirigami.ApplicationWindow {
         var found = backend.companyStates.find(function(s) { return s.chave === key })
         return found ? found.titulo : "Sem estado"
     }
+
+    // "AAAA-MM-DD" como data local; new Date(texto) leria em UTC e erraria o dia.
+    function isoDate(text) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text || "")
+        if (!m) return null
+        var date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+        // 30 de fevereiro não pode virar 2 de março.
+        return date.getMonth() === Number(m[2]) - 1 && date.getDate() === Number(m[3]) ? date : null
+    }
+    function daysLeft(task) {
+        var due = isoDate(task.prazo)
+        if (!due) return null
+        var now = new Date()
+        return Math.round((due - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000)
+    }
+    function isOverdue(task) {
+        var days = daysLeft(task)
+        return days !== null && days < 0 && taskState(task) !== "concluida"
+    }
+    function dueLabel(task) {
+        var days = daysLeft(task)
+        if (days === null) return ""
+        var date = Qt.formatDate(isoDate(task.prazo), "dd/MM")
+        if (isOverdue(task)) return "atrasada desde " + date
+        return days === 0 ? "vence hoje" : days === 1 ? "vence amanhã" : "vence " + date
+    }
+    function priorityLabel(task) {
+        return { alta: "Prioridade alta", media: "Prioridade média", baixa: "Prioridade baixa" }[task.prioridade] || ""
+    }
+    // Atrasada, depois prioridade, depois o que já começou, depois o prazo mais próximo.
+    function compareTasks(a, b) {
+        var key = function(t) {
+            var priority = { alta: 0, media: 1, baixa: 3 }[t.prioridade]
+            return [isOverdue(t) ? 0 : 1, priority === undefined ? 2 : priority,
+                    taskState(t) === "em-andamento" ? 0 : 1, daysLeft(t) === null ? 1e9 : daysLeft(t)]
+        }
+        var x = key(a), y = key(b)
+        for (var i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]
+        return 0
+    }
+
+    // Até três por projeto. A bloqueada fica logo abaixo de quem a bloqueia.
+    function stepsFor(projects) {
+        var groups = []
+        projects.forEach(function(project) {
+            if (root.isStopped(project)) return
+            var open = root.tasksOfProject(project.id).filter(function(t) {
+                var state = root.taskState(t)
+                return state === "em-andamento" || state === "a-fazer"
+            }).sort(root.compareTasks)
+            var step = function(t, child) {
+                return { projeto: project.titulo, tarefa: t, motivo: root.blockedBy(t), filha: child }
+            }
+            // As prontas ocupam as vagas primeiro; as bloqueadas usam o que sobrar.
+            var ready = open.filter(function(t) { return !root.isBlocked(t) }).slice(0, 3)
+            var waiting = open.filter(function(t) { return root.isBlocked(t) })
+            var left = 3 - ready.length
+            ready.forEach(function(parent) {
+                var group = [step(parent, false)]
+                waiting = waiting.filter(function(t) {
+                    if (left <= 0 || t.bloqueada_por.indexOf(parent.id) < 0) return true
+                    group.push(step(t, true))
+                    left--
+                    return false
+                })
+                groups.push(group)
+            })
+            waiting.slice(0, left).forEach(function(t) { groups.push([step(t, false)]) })
+        })
+        // Prontas antes das bloqueadas soltas; entre elas, a mais urgente primeiro.
+        groups.sort(function(x, y) {
+            var blocked = (x[0].motivo ? 1 : 0) - (y[0].motivo ? 1 : 0)
+            return blocked || root.compareTasks(x[0].tarefa, y[0].tarefa)
+        })
+        return [].concat.apply([], groups)
+    }
+
+    function blockedBy(task) {
+        if (!root.isBlocked(task)) return ""
+        return "bloqueada por " + backend.tasks.filter(function(other) {
+            return task.bloqueada_por.indexOf(other.id) >= 0 && other.estado !== "concluida"
+        }).map(function(other) { return other.titulo }).join(", ")
+    }
+
+    // Concluir pode ser desfeito por alguns segundos.
+    property var lastDone: null
+    function completeTask(task) {
+        var id = task.id, hash = task.hash, title = task.titulo, previous = taskState(task)
+        // callLater: concluir recria a linha que foi clicada.
+        Qt.callLater(function() {
+            if (!backend.moveTask(id, "concluida", hash)) return
+            root.lastDone = { id: id, titulo: title, estado: previous }
+            undoTimer.restart()
+        })
+    }
+    function undoComplete() {
+        var done = lastDone
+        lastDone = null
+        var task = done ? backend.tasks.find(function(t) { return t.id === done.id }) : null
+        // Se a tarefa já foi mexida depois, o estado antigo não passa por cima.
+        if (task && task.estado === "concluida") backend.moveTask(task.id, done.estado, task.hash)
+    }
+    Timer { id: undoTimer; interval: 8000; onTriggered: root.lastDone = null }
+
+    // Alt+Esquerda volta à tela anterior.
+    property var history: []
+    property string currentShown: "visao"
+    property bool goingBack: false
+    onPageChanged: {
+        if (!goingBack && currentShown !== page) history = history.concat([currentShown]).slice(-30)
+        currentShown = page
+    }
+    function goBack() {
+        var past = history.slice()
+        while (past.length) {
+            var target = past.pop()
+            // Telas excluídas desde a visita são puladas.
+            if (target !== page && (target === "visao" || target === "ideias"
+                    || companyById(target) || projectById(target))) {
+                goingBack = true
+                page = target
+                goingBack = false
+                break
+            }
+        }
+        history = past
+    }
+
+    // Primeira tarefa pronta para começar.
+    function nextTask(projectId) {
+        return tasksOfProject(projectId).filter(function(t) {
+            var state = root.taskState(t)
+            return (state === "em-andamento" || state === "a-fazer") && !root.isBlocked(t)
+        }).sort(compareTasks)[0] || null
+    }
+
+    function isStopped(project) {
+        return ["pausado", "concluido", "cancelado"].indexOf(project.estado) >= 0
+    }
+
+    function editCompany(company) { companyDialog.openFor(company) }
+    function editProject(project) { projectDialog.openFor(project, "") }
+    function createCompany() { companyDialog.openFor(null) }
+    function createProject(companyId) { projectDialog.openFor(null, companyId) }
 
     function openNewIdea(companyId, status) {
         openEditor(null)
@@ -184,6 +360,43 @@ Kirigami.ApplicationWindow {
         var date = new Date(value)
         if (isNaN(date.getTime())) return value
         return date.toLocaleDateString(Qt.locale("pt_BR"), Locale.ShortFormat)
+    }
+
+    function plural(n, one, many) { return n + " " + (n === 1 ? one : many) }
+
+    function relativeDate(value) {
+        var date = new Date(value)
+        if (isNaN(date.getTime())) return value
+        var day = function(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
+        var days = Math.round((day(new Date()) - day(date)) / 86400000)
+        if (days === 0) return "hoje"
+        if (days === 1) return "ontem"
+        return days > 1 && days < 7 ? "há " + days + " dias" : "em " + formatDate(value)
+    }
+
+    // O checklist já aparece na barra de progresso; no resumo ele só polui.
+    // Se não sobra texto antes dele, mostra tudo para não esconder a explicação.
+    function cardSummary(text) {
+        var full = (text || "").trim()
+        return full.split(/[☐☑]/)[0].trim() || full
+    }
+
+    // Vazio = só linhas do modelo, em branco ou marcadores sem texto. Título do usuário conta.
+    function isBlankBody(body, template) {
+        var model = template.split("\n").map(function(line) { return line.trim() })
+        return body.split("\n").every(function(line) {
+            var text = line.trim()
+            return /^(-(\s+\[ \])?)?$/.test(text) || model.indexOf(text) >= 0
+        })
+    }
+
+    function recentItems(limit) {
+        var kinds = { empresas: "Empresa", projetos: "Projeto", tarefas: "Tarefa",
+                      diretorias: "Diretoria", decisoes: "Decisão", documentos: "Documento" }
+        return backend.companies.concat(backend.projects, backend.tasks, backend.entries, backend.ideas)
+            .sort(function(a, b) { return new Date(b.atualizada_em) - new Date(a.atualizada_em) })
+            .slice(0, limit)
+            .map(function(item) { return Object.assign({ tipo: kinds[item.status] || "Ideia" }, item) })
     }
 
     function openEditor(idea) {
@@ -229,11 +442,19 @@ Kirigami.ApplicationWindow {
             anchors.leftMargin: Kirigami.Units.largeSpacing
             anchors.rightMargin: Kirigami.Units.largeSpacing
             spacing: Kirigami.Units.smallSpacing
-            Controls.Label { text: "Biblioteca de Ideias"; font.bold: true; font.pixelSize: 20 }
-            Controls.Label { text: "v" + backend.version; opacity: 0.6; visible: root.width >= 960 }
+            Controls.ToolButton {
+                text: "☰"
+                Accessible.name: "Mostrar ou esconder a barra lateral"
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: "Barra lateral (Ctrl+\\)"
+                onClicked: root.sidebarShown = !root.sidebarShown
+            }
+            Controls.Label { text: "Matriz"; font.bold: true; font.pixelSize: 20 }
+            Controls.Label { text: "v" + backend.version; font: Kirigami.Theme.smallFont; opacity: 0.6; visible: root.width >= 960 }
             Item { Layout.fillWidth: true }
             Controls.Label {
-                text: backend.syncStatus
+                text: "● " + backend.syncStatus
+                Layout.rightMargin: Kirigami.Units.largeSpacing
                 color: backend.syncStatus === "Sincronizado"
                        ? Kirigami.Theme.positiveTextColor
                        : (backend.syncStatus === "Conflito precisa de atenção"
@@ -248,22 +469,49 @@ Kirigami.ApplicationWindow {
                 onClicked: conflictDialog.open()
             }
             Controls.Button {
+                text: "Buscar  Ctrl+K"
+                icon.name: "search"
+                display: root.width >= 900 ? Controls.AbstractButton.TextBesideIcon
+                                           : Controls.AbstractButton.IconOnly
+                Layout.preferredWidth: root.width >= 1200 ? 260 : implicitWidth
+                enabled: backend.ready
+                onClicked: searchDialog.start()
+            }
+            Controls.Button {
                 text: "Sincronizar"
                 enabled: backend.ready && backend.githubEnabled && backend.syncStatus !== "Sincronizando"
                 onClicked: backend.syncNow()
             }
+            // A ação principal segue o contexto; as outras ficam na seta ao lado.
             Controls.Button {
-                text: "Novo ▾"
+                text: root.currentProject ? "Nova tarefa" : "Nova ideia"
+                icon.name: "list-add"
                 enabled: backend.ready
                 highlighted: true
+                Controls.ToolTip.visible: hovered && !root.currentProject
+                Controls.ToolTip.text: "Ctrl+N"
+                onClicked: {
+                    if (root.currentProject) root.openTask(null, root.currentProject.id)
+                    else root.openNewIdea(root.contextCompany(), "entrada")
+                }
+            }
+            Controls.ToolButton {
+                text: "▾"
+                enabled: backend.ready
+                Accessible.name: "Criar outro item"
                 onClicked: newMenu.open()
                 Controls.Menu {
                     id: newMenu
                     Controls.MenuItem {
-                        text: "Ideia  (Ctrl+N)"
+                        text: "Nova ideia  (Ctrl+N)"
                         onTriggered: root.openNewIdea(root.contextCompany(), "entrada")
                     }
-                    Controls.MenuItem { text: "Empresa"; onTriggered: companyDialog.openFor(null) }
+                    Controls.MenuItem { text: "Nova empresa"; onTriggered: companyDialog.openFor(null) }
+                    Controls.MenuItem {
+                        text: "Novo projeto"
+                        enabled: backend.companies.length > 0
+                        onTriggered: projectDialog.openFor(null, root.contextCompany())
+                    }
                 }
             }
             Controls.ToolButton {
@@ -283,12 +531,38 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Rectangle {
+        visible: root.lastDone !== null
+        z: 20
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Kirigami.Units.gridUnit
+        width: Math.min(undoRow.implicitWidth + Kirigami.Units.gridUnit * 2, parent.width - 32)
+        height: undoRow.implicitHeight + Kirigami.Units.largeSpacing
+        radius: 8
+        color: Kirigami.Theme.alternateBackgroundColor
+        border.color: Kirigami.Theme.highlightColor
+        RowLayout {
+            id: undoRow
+            anchors.fill: parent
+            anchors.leftMargin: Kirigami.Units.gridUnit
+            anchors.rightMargin: Kirigami.Units.smallSpacing
+            Controls.Label {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: root.lastDone ? "Concluída: " + root.lastDone.titulo : ""
+            }
+            Controls.Button { text: "Desfazer"; onClicked: root.undoComplete() }
+        }
+    }
+
     Sidebar {
         id: sidebar
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: 270
+        width: root.sidebarShown ? Math.min(preferredWidth, root.width * 0.45) : 0
+        visible: root.sidebarShown
         app: root
         onNewCompany: companyDialog.openFor(null)
         onShowDeleted: { trashProblem.text = ""; trashDialog.open() }
@@ -302,34 +576,65 @@ Kirigami.ApplicationWindow {
         anchors.margins: Kirigami.Units.largeSpacing
         spacing: Kirigami.Units.largeSpacing
 
-        Row {
+        RowLayout {
             id: breadcrumb
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            readonly property bool nested: root.currentCompany !== null || root.currentProject !== null
             readonly property var company: root.currentCompany
                 || (root.currentProject ? root.companyById(root.currentProject.empresa) : null)
-            Controls.ToolButton { text: "Holding"; onClicked: root.page = "visao" }
+            Kirigami.Heading {
+                visible: !breadcrumb.nested
+                level: 1
+                text: root.page === "ideias" ? "Incubadora" : "Início"
+            }
+            Controls.ToolButton {
+                visible: breadcrumb.nested
+                text: "Início"
+                onClicked: root.page = "visao"
+            }
             Controls.ToolButton {
                 visible: breadcrumb.company !== null
                 text: breadcrumb.company ? "› " + breadcrumb.company.titulo : ""
                 onClicked: root.page = breadcrumb.company.id
             }
-            Controls.ToolButton {
-                visible: breadcrumb.company === null
-                text: "› " + (root.page === "ideias" ? "Ideias"
-                              : root.currentProject ? "Sem empresa" : "Visão geral")
+            Controls.Label {
+                visible: root.currentProject !== null && breadcrumb.company === null
+                text: "› Sem empresa"
             }
             Controls.ToolButton {
                 visible: root.currentProject !== null
                 text: root.currentProject ? "› " + root.currentProject.titulo : ""
             }
+            Item { Layout.fillWidth: true }
             Controls.CheckBox {
-                visible: root.page === "ideias"
-                text: "Mostrar promovidas (" + (backend.ideas.length - root.funnelIdeas.length) + ")"
+                readonly property int promoted: backend.ideas.length - root.funnelIdeas.length
+                visible: root.page === "ideias" && (promoted > 0 || root.showPromoted)
+                text: "Mostrar promovidas (" + promoted + ")"
                 checked: root.showPromoted
                 onToggled: root.showPromoted = checked
             }
         }
 
+        // Confirmações somem sozinhas; erros ficam.
+        Timer {
+            id: noticeTimer
+            property bool expired: false
+            interval: 4000
+            running: backend.noticeTransient
+            onTriggered: expired = true
+        }
+        Connections {
+            target: backend
+            function onNoticeChanged() {
+                noticeTimer.expired = false
+                if (backend.noticeTransient) noticeTimer.restart()
+                else noticeTimer.stop()
+            }
+        }
+
         Controls.Label {
+            visible: backend.notice !== "" && !(backend.noticeTransient && noticeTimer.expired)
             Layout.fillWidth: true
             text: backend.notice
             wrapMode: Text.WordWrap
@@ -362,6 +667,7 @@ Kirigami.ApplicationWindow {
 
         Controls.ScrollView {
             id: boardScroll
+            implicitWidth: 0
             visible: root.page === "ideias"
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -373,7 +679,7 @@ Kirigami.ApplicationWindow {
                 id: board
                 height: boardScroll.availableHeight
                 spacing: Kirigami.Units.largeSpacing
-                width: Math.max(boardScroll.availableWidth, 5 * 210 + 4 * spacing)
+                width: Math.max(boardScroll.width, 5 * 210 + 4 * spacing)
 
                 Repeater {
                     model: backend.columns
@@ -384,7 +690,19 @@ Kirigami.ApplicationWindow {
                         width: (board.width - 4 * board.spacing) / 5
                         height: board.height
 
+                        // Mostra onde o cartão vai cair.
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: columnDrop.containsDrag
+                            color: "transparent"
+                            radius: 6
+                            border.width: 2
+                            border.color: Kirigami.Theme.highlightColor
+                        }
+
                         DropArea {
+                            id: columnDrop
+                            keys: ["ideia"]
                             anchors.fill: parent
                             onDropped: function(drop) {
                                 root.moveIdea(drop.source.modelData, columnCard.modelData.chave)
@@ -438,8 +756,11 @@ Kirigami.ApplicationWindow {
                                 }
                                 Controls.Label {
                                     anchors.centerIn: parent
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.WordWrap
                                     visible: ideaList.count === 0
-                                    text: "Nenhuma ideia"
+                                    text: "Arraste uma ideia para cá ou use o +"
                                     color: Kirigami.Theme.disabledTextColor
                                 }
                                 delegate: Item {
@@ -452,6 +773,15 @@ Kirigami.ApplicationWindow {
                                         id: ideaCard
                                         readonly property var modelData: slot.modelData
                                         width: slot.width
+                                        HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            visible: cardHover.hovered
+                                            color: "transparent"
+                                            radius: 6
+                                            border.color: Kirigami.Theme.highlightColor
+                                        }
+                                        Drag.keys: ["ideia"]
                                         Drag.hotSpot.x: width / 2
                                         Drag.hotSpot.y: height / 2
                                         DragHandler {
@@ -467,6 +797,15 @@ Kirigami.ApplicationWindow {
                                         }
                                         contentItem: ColumnLayout {
                                             spacing: Kirigami.Units.smallSpacing
+                                            Rectangle {
+                                                readonly property var destination: root.destinationOf(modelData.id)
+                                                readonly property string companyId: destination
+                                                    ? (destination.empresa || destination.id) : modelData.empresa
+                                                visible: companyId !== ""
+                                                Layout.fillWidth: true
+                                                implicitHeight: 3
+                                                color: root.companyColor(companyId)
+                                            }
                                             Controls.Label {
                                                 text: modelData.titulo
                                                 font.bold: true
@@ -475,9 +814,10 @@ Kirigami.ApplicationWindow {
                                                 wrapMode: Text.WordWrap
                                             }
                                             Controls.Label {
-                                                text: modelData.resumo || "Sem resumo"
+                                                visible: text !== ""
+                                                text: root.cardSummary(modelData.resumo)
                                                 Layout.fillWidth: true
-                                                maximumLineCount: 4
+                                                maximumLineCount: 3
                                                 elide: Text.ElideRight
                                                 wrapMode: Text.WordWrap
                                                 opacity: 0.82
@@ -490,8 +830,12 @@ Kirigami.ApplicationWindow {
                                                 text: destination ? "→ " + destination.titulo : ""
                                                 color: Kirigami.Theme.positiveTextColor
                                             }
+                                            CardMeta {
+                                                Layout.fillWidth: true
+                                                progress: modelData.progresso
+                                            }
                                             Controls.Label {
-                                                text: "Atualizada em " + root.formatDate(modelData.atualizada_em)
+                                                text: "Atualizada " + root.relativeDate(modelData.atualizada_em)
                                                 Layout.fillWidth: true
                                                 font.pixelSize: 11
                                                 color: Kirigami.Theme.disabledTextColor
@@ -776,6 +1120,15 @@ Kirigami.ApplicationWindow {
                 Controls.Button { text: "Fechar"; onClicked: trashDialog.close() }
             }
         }
+    }
+
+    SearchDialog {
+        id: searchDialog
+        recents: backend.ready ? root.recentItems(8) : []
+        anchors.centerIn: parent
+        width: Math.min(680, root.width - 48)
+        height: Math.min(520, root.height - 48)
+        onChosen: function(item) { root.openResult(item) }
     }
 
     Controls.Dialog {

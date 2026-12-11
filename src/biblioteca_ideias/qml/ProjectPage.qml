@@ -8,23 +8,89 @@ ColumnLayout {
     required property var app
     readonly property var project: app.currentProject
     signal editRequested()
+    // Cada projeto abre na Visão, não na aba deixada no anterior.
+    // Pelo id: recarregar o cofre recria o objeto sem trocar de projeto.
+    readonly property string projectId: project ? project.id : ""
+    onProjectIdChanged: { tabs.currentIndex = 0; newTask.clear() }
     spacing: Kirigami.Units.smallSpacing
+
+    readonly property var company: project ? app.companyById(project.empresa) : null
+    readonly property var tasks: project ? app.tasksOfProject(projectId) : []
+    readonly property var steps: project ? app.stepsFor([project]) : []
+    readonly property int done: tasks.filter(function(t) { return page.app.taskState(t) === "concluida" }).length
+
+    function addTask() {
+        var title = newTask.text.trim()
+        if (title && project && backend.saveTask("", title, projectId, "a-fazer", backend.taskBody, "", []))
+            newTask.clear()
+    }
+    function setState(state) {
+        Qt.callLater(backend.saveProject, projectId, project.titulo, project.empresa, state,
+                     project.corpo, project.hash, "")
+    }
 
     RowLayout {
         Layout.fillWidth: true
-        Kirigami.Heading {
-            Layout.fillWidth: true
-            wrapMode: Text.WordWrap
-            text: page.project ? page.project.titulo : ""
+        spacing: Kirigami.Units.largeSpacing
+        Avatar {
+            name: page.project ? page.project.titulo : ""
+            tint: page.app.companyColor(page.company ? page.company.id : "")
+            implicitWidth: 52
+            implicitHeight: 52
         }
-        Controls.Label { text: page.project ? page.app.projectStateTitle(page.project.estado) : "" }
-        Controls.Button { text: "Editar projeto"; onClicked: page.editRequested() }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+            Kirigami.Heading {
+                Layout.fillWidth: true
+                level: 1
+                wrapMode: Text.WordWrap
+                text: page.project ? page.project.titulo : ""
+            }
+            RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+                Controls.ToolButton {
+                    id: stateButton
+                    text: page.project ? page.app.projectStateTitle(page.project.estado) + " ▾" : ""
+                    Accessible.name: "Mudar o estado do projeto"
+                    onClicked: stateMenu.open()
+                    Controls.Menu {
+                        id: stateMenu
+                        y: stateButton.height
+                        Repeater {
+                            model: backend.projectStates
+                            delegate: Controls.MenuItem {
+                                required property var modelData
+                                text: modelData.titulo
+                                enabled: !!page.project && page.project.estado !== modelData.chave
+                                onTriggered: page.setState(modelData.chave)
+                            }
+                        }
+                    }
+                }
+                Controls.ToolButton {
+                    visible: page.company !== null
+                    text: page.company ? page.company.titulo : ""
+                    onClicked: page.app.page = page.company.id
+                }
+                Controls.Label {
+                    opacity: 0.6
+                    text: page.done + " de " + page.app.plural(page.tasks.length, "tarefa", "tarefas")
+                }
+            }
+        }
+        Controls.ToolButton {
+            text: "Editar"
+            icon.name: "document-edit"
+            Accessible.name: "Editar projeto"
+            onClicked: page.editRequested()
+        }
     }
 
     Controls.TabBar {
         id: tabs
-        Controls.TabButton { text: "Resumo"; width: implicitWidth }
-        Controls.TabButton { text: "Quadro"; width: implicitWidth }
+        Controls.TabButton { text: "Visão"; width: implicitWidth }
+        Controls.TabButton { text: "Tarefas"; width: implicitWidth }
         Controls.TabButton { text: "Decisões"; width: implicitWidth }
         Controls.TabButton { text: "Documentos"; width: implicitWidth }
     }
@@ -38,24 +104,71 @@ ColumnLayout {
             id: summary
             contentWidth: availableWidth
             clip: true
-            RowLayout {
+            GridLayout {
                 width: summary.availableWidth
-                spacing: Kirigami.Units.gridUnit * 2
+                columns: summary.availableWidth >= 900 ? 2 : 1
+                columnSpacing: Kirigami.Units.gridUnit * 2
+                rowSpacing: Kirigami.Units.largeSpacing
 
+                // O que se faz.
                 ColumnLayout {
                     Layout.fillWidth: true
-                    Layout.maximumWidth: 820
                     Layout.alignment: Qt.AlignTop
+                    Layout.preferredWidth: 3
+                    Layout.minimumWidth: 0
                     spacing: Kirigami.Units.largeSpacing
 
-                    OriginSection {
+                    Kirigami.Heading { level: 2; text: "Próximos passos" }
+                    Controls.TextField {
+                        id: newTask
                         Layout.fillWidth: true
-                        app: page.app
-                        record: page.project
-                        visible: page.project !== null && (!page.project.ideia_origem || summary.availableWidth < 760)
+                        placeholderText: "Nova tarefa e Enter"
+                        onAccepted: page.addTask()
                     }
+                    Repeater {
+                        model: page.steps
+                        delegate: StepRow {
+                            required property var modelData
+                            app: page.app
+                            step: modelData
+                        }
+                    }
+                    Controls.Label {
+                        visible: page.steps.length === 0
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        opacity: 0.6
+                        text: page.project && page.app.isStopped(page.project)
+                              ? "Projeto parado: veja o quadro em Tarefas." : "Nenhuma tarefa aberta."
+                    }
+                }
 
+                // O que se consulta.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    Layout.preferredWidth: 2
+                    Layout.minimumWidth: 0
+                    spacing: Kirigami.Units.largeSpacing
+
+                    Kirigami.Heading { level: 2; text: "Sobre o projeto" }
+                    Controls.Label {
+                        id: emptyBody
+                        readonly property bool shown: page.project !== null
+                            && page.app.isBlankBody(page.project.corpo, backend.projectBody)
+                        visible: shown
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        opacity: 0.7
+                        text: "Descrição ainda vazia."
+                    }
+                    Controls.Button {
+                        visible: emptyBody.shown
+                        text: "Preencher descrição"
+                        onClicked: page.editRequested()
+                    }
                     TextEdit {
+                        visible: !emptyBody.shown
                         Layout.fillWidth: true
                         text: page.project ? backend.pageMarkdown(page.project.titulo, page.project.corpo) : ""
                         textFormat: TextEdit.MarkdownText
@@ -64,39 +177,15 @@ ColumnLayout {
                         selectByMouse: true
                         color: Kirigami.Theme.textColor
                     }
-                }
-                InfoPanel {
-                    visible: summary.availableWidth >= 760
-                    Layout.preferredWidth: 240
-                    Layout.maximumWidth: 240
-                    Layout.alignment: Qt.AlignTop
-                    rows: {
-                        if (!page.project) return []
-                        var company = page.app.companyById(page.project.empresa)
-                        var idea = page.app.ideaById(page.project.ideia_origem)
-                        var rows = [
-                            { rotulo: "Estado", valor: page.app.projectStateTitle(page.project.estado) },
-                            { rotulo: "Empresa", valor: company ? company.titulo : "Sem empresa",
-                              abrir: company ? function() { page.app.page = company.id } : null },
-                            { rotulo: "Tarefas",
-                              valor: page.app.taskSummary(page.app.tasksOfProject(page.project.id)) }
-                        ]
-                        if (idea) rows.push({ rotulo: "Ideia de origem", valor: idea.titulo,
-                                              abrir: function() { page.app.openEditor(idea) } })
-                        return rows
+                    OriginSection {
+                        Layout.fillWidth: true
+                        app: page.app
+                        record: page.project
                     }
                 }
-                Item { Layout.fillWidth: true }
             }
         }
             ColumnLayout {
-                RowLayout {
-                    Item { Layout.fillWidth: true }
-                    Controls.Button {
-                        text: "Nova tarefa"
-                        onClicked: page.app.openTask(null, page.project.id)
-                    }
-                }
                 TaskBoard {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
