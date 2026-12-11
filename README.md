@@ -19,7 +19,8 @@ Aplicativo desktop para Fedora KDE que organiza suas empresas, projetos e ideias
 - editor que mostra títulos, negrito, itálico e listas já formatados enquanto se digita (o arquivo continua Markdown), com prévia opcional, listas que continuam no Enter e atalhos: Ctrl+T título, Ctrl+L lista, Ctrl+Shift+L checklist, Ctrl+B negrito, Ctrl+S salvar, Ctrl+N nova ideia;
 - botão de nova ideia em cada coluna e versão visível no topo;
 - busca geral (Ctrl+K), cartões com cor da empresa e progresso do checklist, checklist clicável no editor e nas páginas de leitura, e barra lateral recolhível (Ctrl+\), lembrada entre aberturas;
-- Ajuda de IA no editor: copia o texto com um pedido pronto para colar em um assistente; o aplicativo não envia nada;
+- Ajuda de IA pelo Claude instalado no computador (`claude`, com o login da sua assinatura): melhorar, criticar e completar textos, preencher a descrição de empresas e projetos e sugerir tarefas. O texto e o que está ligado a ele (empresa, ideia de origem, tarefas) são enviados à Anthropic só quando você pede; o Claude roda sem ferramentas e sem acesso a arquivos, e nada é gravado sem a sua confirmação. Também dá para só copiar o pedido para outro assistente;
+- **Analisar com IA** em empresa e projeto: lê descrição, ideia de origem, tarefas, decisões e documentos ligados e propõe uma nova descrição, um diagnóstico, próximas tarefas e perguntas; só grava o que você aplicar;
 - preservação do corpo integral e de seções personalizadas;
 - tela de configurações com caminho real, abertura segura e quantidade de ideias;
 - sincronização Git assíncrona ao abrir, manualmente e após cada salvamento;

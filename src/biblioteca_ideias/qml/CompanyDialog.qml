@@ -69,6 +69,8 @@ Controls.Dialog {
         MarkdownEditor {
             id: bodyField
             subject: nameField.text
+            recordId: dialog.company ? dialog.company.id : dialog.sourceIdea
+            canFill: true
             Layout.fillWidth: true
             Layout.fillHeight: true
         }

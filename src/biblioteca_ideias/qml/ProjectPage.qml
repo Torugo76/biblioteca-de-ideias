@@ -29,6 +29,23 @@ ColumnLayout {
                      project.corpo, project.hash, "")
     }
 
+    AiDialog {
+        id: suggestions
+        // O projeto fica fixo enquanto a janela está aberta.
+        property string target
+        recordId: target
+        onAboutToShow: {
+            target = page.projectId
+            subject = page.project.titulo
+            body = page.project.corpo
+        }
+        onTasksChosen: function(titles) {
+            titles.forEach(function(title) {
+                backend.saveTask("", title, target, "a-fazer", backend.taskBody, "", [])
+            })
+        }
+    }
+
     RowLayout {
         Layout.fillWidth: true
         spacing: Kirigami.Units.largeSpacing
@@ -79,6 +96,10 @@ ColumnLayout {
                 }
             }
         }
+        Controls.Button {
+            text: "Analisar com IA"
+            onClicked: page.app.analyze(page.projectId)
+        }
         Controls.ToolButton {
             text: "Editar"
             icon.name: "document-edit"
@@ -119,11 +140,17 @@ ColumnLayout {
                     spacing: Kirigami.Units.largeSpacing
 
                     Kirigami.Heading { level: 2; text: "Próximos passos" }
-                    Controls.TextField {
-                        id: newTask
-                        Layout.fillWidth: true
-                        placeholderText: "Nova tarefa e Enter"
-                        onAccepted: page.addTask()
+                    RowLayout {
+                        Controls.TextField {
+                            id: newTask
+                            Layout.fillWidth: true
+                            placeholderText: "Nova tarefa e Enter"
+                            onAccepted: page.addTask()
+                        }
+                        Controls.Button {
+                            text: "Sugerir com IA"
+                            onClicked: suggestions.start("tarefas", "Tarefas sugeridas")
+                        }
                     }
                     Repeater {
                         model: page.steps

@@ -14,6 +14,7 @@ from PySide6.QtCore import QObject, Property, QLockFile, QStandardPaths, Qt, QUr
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from . import __version__
+from .ai import AiRunner
 from .highlighter import MarkdownHighlighter
 from .storage import (
     COLUMNS, COMPANY_BODY, COMPANY_STATES, INITIAL_BODY, PROJECT_BODY, PROJECT_STATES,
@@ -58,6 +59,56 @@ AI_PROMPTS: tuple[tuple[str, str, str], ...] = (
      "Não invente as respostas."),
 )
 
+# Pedidos que só existem dentro do app (não aparecem na lista de ajuda de texto).
+AI_TASKS_PROMPT = (
+    "Sugira de 3 a 8 tarefas para este projeto andar agora. Uma tarefa por linha, começando "
+    "com \"- \", curta e começando por um verbo. Não repita tarefas que já existem."
+)
+AI_FILL_PROMPT = (
+    "Preencha o texto-modelo desta descrição usando só o conteúdo e o contexto fornecidos. "
+    "Mantenha os títulos e o formato Markdown. Onde faltar informação escreva \"(a definir)\". "
+    "Depois do texto, escreva uma linha contendo apenas ---PERGUNTAS--- e, abaixo dela, até 5 "
+    "perguntas curtas sobre o que falta."
+)
+
+AI_COMPLETE_PROMPT = """Complete este documento por inteiro, para sair pronto para uso.
+Responda exatamente nesta ordem, com as linhas de separação escritas como abaixo.
+
+Primeiro, o documento em Markdown, mantendo os mesmos títulos e a mesma ordem. Preencha TODAS as
+seções com substância, aproveitando tudo o que já está escrito e o contexto. Onde o material não
+disser, proponha algo razoável e termine a linha com "(proposta)". Não invente fatos, números nem
+nomes: proposta é sugestão de caminho, não afirmação.
+
+---TAREFAS---
+De 5 a 10 primeiras tarefas em ordem de execução, uma por linha começando com "- ", curtas e
+começando por um verbo, sem repetir as que já existem.
+
+---PERGUNTAS---
+Até 5 perguntas cujas respostas confirmariam as propostas."""
+
+AI_ANALYSIS_PROMPT = """Faça uma análise completa deste registro ({kind}) a partir de todo o material.
+Responda exatamente nesta ordem, com as três linhas de separação escritas como abaixo.
+
+Primeiro, a descrição reescrita, pronta para substituir a atual, em Markdown com os títulos:
+## O que é
+## Objetivo principal
+## Situação atual
+## O que precisa ser feito
+## Riscos e pontos em aberto
+Escreva com clareza e substância, para alguém entender sem outro contexto. Aproveite tudo o que
+já está na descrição atual, sem descartar informação. Não invente: onde faltar, escreva "(a definir)".
+
+---DIAGNOSTICO---
+O que está bom, o que está confuso, contraditório ou parado e o que decidir primeiro.
+
+---TAREFAS---
+De 3 a 10 próximas tarefas em ordem de importância, uma por linha começando com "- ", curtas,
+começando por um verbo, sem repetir as que já existem.
+
+---PERGUNTAS---
+Até 5 perguntas cujas respostas mais melhorariam esta análise."""
+AI_ANALYSIS_LIMIT = 60_000
+
 
 COMPANY_COLORS = ("#e0526e", "#e8843c", "#d9b23a", "#4fb86a", "#35b3b0", "#4a90e2", "#8b6fe0", "#c86bc4")
 
@@ -100,6 +151,8 @@ class Backend(QObject):
     githubEnabledChanged = Signal()
     conflictsChanged = Signal()
 
+    aiFinished = Signal(int, bool, str)
+
     def __init__(
         self,
         vault: Path | None = None,
@@ -130,6 +183,8 @@ class Backend(QObject):
         self._auth_status = "GitHub CLI não autenticado"
         self._sync: SyncCoordinator | None = None
         self._bootstrap: BootstrapCoordinator | None = None
+        self._ai = AiRunner(self)
+        self._ai.finished.connect(self.aiFinished)
         if vault is not None:
             self._initialize_store(sync_coordinator, auto_sync=False)
         elif vault_path.exists():
@@ -823,6 +878,7 @@ class Backend(QObject):
             self._set_notice(str(exc))
 
     def close(self) -> None:
+        self._ai.cancel()
         if self._sync is not None:
             self._sync.close()
         if self._bootstrap is not None:
@@ -921,6 +977,142 @@ class Backend(QObject):
                 rank = 0 if all(term in title for term in terms) else 1
                 found.append((rank, {**item, "tipo": kinds.get(str(item["status"]), "Ideia")}))
         return [item for _, item in sorted(found, key=lambda pair: pair[0])[:30]]
+
+    @Slot(str, str, str, str, str, result=int)
+    def askAI(self, kind: str, record_id: str, title: str, text: str, notes: str) -> int:
+        """Envia o texto ao Claude. Nada é gravado: a resposta volta em aiFinished."""
+        instructions = {key: body for key, _, body in AI_PROMPTS}
+        instructions.update(tarefas=AI_TASKS_PROMPT, preencher=AI_FILL_PROMPT,
+                            completo=AI_COMPLETE_PROMPT)
+        context = self._ai_context(record_id)
+        if kind not in instructions or not (title.strip() or text.strip() or context):
+            return 0
+        parts = [instructions[kind]]
+        if context:
+            parts.append(f"<contexto>\n{context}\n</contexto>")
+        parts.append(f"<conteudo>\n# {title.strip()}\n\n{text.strip()}\n</conteudo>")
+        if notes.strip():
+            parts.append(f"Respostas e observações de quem pediu:\n{notes.strip()}")
+        if kind == "completo":  # mais pesado: modelo mais forte e mais tempo
+            return self._ai.ask("\n\n".join(parts), model="opus", timeout_ms=360_000)
+        return self._ai.ask("\n\n".join(parts))
+
+    @Slot(str, str, result=int)
+    def analyze(self, record_id: str, notes: str) -> int:
+        """Análise completa de uma empresa ou projeto. Não grava nada."""
+        material = self._analysis_material(record_id)
+        if not material:
+            return 0
+        kind, text = material
+        parts = [AI_ANALYSIS_PROMPT.format(kind=kind), f"<conteudo>\n{text}\n</conteudo>"]
+        if notes.strip():
+            parts.append(f"Respostas e observações de quem pediu:\n{notes.strip()}")
+        # Pedido mais pesado: modelo mais forte e mais tempo.
+        return self._ai.ask("\n\n".join(parts), model="opus", timeout_ms=360_000)
+
+    def _analysis_material(self, record_id: str) -> tuple[str, str] | None:
+        """Tudo o que está ligado a uma empresa ou projeto, do mais ao menos importante."""
+        def block(label: str, item: dict) -> str:
+            facts = [f"{name}: {item[key]}" for key, name in
+                     (("estado", "estado"), ("prioridade", "prioridade"), ("prazo", "prazo"),
+                      ("responsavel", "responsável")) if item.get(key)]
+            if item.get("bloqueada_por"):
+                names = {str(task["id"]): str(task["titulo"]) for task in self._tasks}
+                facts.append("depende de: " + ", ".join(
+                    names.get(task, "?") for task in item["bloqueada_por"]))
+            head = f"### {label}: {item['titulo']}" + (f" ({'; '.join(facts)})" if facts else "")
+            body = str(item["corpo"]).strip()
+            if len(body) > 6000:
+                body = body[:6000] + "\n(texto cortado)"
+            return f"{head}\n{body}"
+
+        projects = {str(item["id"]): item for item in self._projects}
+        companies = {str(item["id"]): item for item in self._companies}
+        record = projects.get(record_id) or companies.get(record_id)
+        if record is None:
+            return None
+        is_project = record_id in projects
+        kind = "Projeto" if is_project else "Empresa"
+        company_id = str(record.get("empresa") or "") if is_project else record_id
+        own = [record] if is_project else [p for p in self._projects if p.get("empresa") == record_id]
+        own_ids = {str(item["id"]) for item in own}
+
+        parts = [block(f"{kind} analisado" if is_project else "Empresa analisada", record)]
+        if is_project and company_id in companies:
+            parts.append(block("Empresa dona do projeto", companies[company_id]))
+        ideas = {str(item["id"]): item for item in self._ideas}
+        for owner in (record, companies.get(company_id)):
+            idea = ideas.pop(str((owner or {}).get("ideia_origem") or ""), None)
+            if idea is not None:
+                parts.append(block("Ideia de origem", idea))
+        if not is_project:
+            parts += [block("Projeto", item) for item in own]
+        parts += [block("Tarefa", task) for task in self._tasks if task.get("projeto") in own_ids]
+        labels = {"diretorias": "Diretoria", "decisoes": "Decisão", "documentos": "Documento"}
+        parts += [block(labels[str(item["status"])], item) for item in self._entries
+                  if item.get("projeto") in own_ids
+                  or (not item.get("projeto") and item.get("empresa") == company_id)]
+        text = "\n\n".join(parts)
+        if len(text) > AI_ANALYSIS_LIMIT:
+            text = text[:AI_ANALYSIS_LIMIT] + "\n(material cortado por tamanho)"
+        return kind, text
+
+    @Slot(str, result="QVariantMap")
+    def splitAnalysis(self, answer: str) -> dict[str, object]:
+        pieces = re.split(r"(?m)^\s*---(DIAGNOSTICO|DIAGNÓSTICO|TAREFAS|PERGUNTAS)---\s*$", answer)
+        found = {name.replace("Ó", "O"): text.strip() for name, text in zip(pieces[1::2], pieces[2::2])}
+        return {
+            "descricao": self.splitAnswer(pieces[0])[0],
+            "diagnostico": found.get("DIAGNOSTICO", ""),
+            "tarefas": self.suggestedTasks(found.get("TAREFAS", "")),
+            "perguntas": found.get("PERGUNTAS", ""),
+        }
+
+    @Slot()
+    def cancelAI(self) -> None:
+        self._ai.cancel()
+
+    def _ai_context(self, record_id: str) -> str:
+        """Só o que está ligado ao registro: ele mesmo (se for a origem), empresa, ideia e tarefas."""
+        records = {str(item["id"]): item for item in self._ideas + self._companies + self._projects}
+        record = records.get(record_id)
+        if record is None:
+            return ""
+        parts = []
+        if record in self._ideas:
+            parts.append(("Ideia", record))
+        company = records.get(str(record.get("empresa") or ""))
+        if record in self._companies:
+            company = record
+        if company is not None:
+            parts.append(("Empresa", company))
+        idea = records.get(str(record.get("ideia_origem") or ""))
+        if idea is not None:
+            parts.append(("Ideia de origem", idea))
+        blocks = [f"{label}: {item['titulo']}\n{str(item['corpo']).strip()}" for label, item in parts]
+        titles = [str(task["titulo"]) for task in self._tasks if task.get("projeto") == record_id]
+        if titles:
+            blocks.append("Tarefas que já existem:\n" + "\n".join(f"- {title}" for title in titles))
+        return "\n\n".join(blocks)
+
+    @Slot(str, result="QVariantList")
+    def suggestedTasks(self, answer: str) -> list[str]:
+        found = []
+        for line in answer.splitlines():
+            match = re.match(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.+)$", line)
+            if match:
+                title = match.group(1).replace("**", "").strip().rstrip(".")
+                if title and title not in found:
+                    found.append(title[:120])
+        return found[:12]
+
+    @Slot(str, result="QVariantList")
+    def splitAnswer(self, answer: str) -> list[str]:
+        """Separa o texto proposto das perguntas e tira a cerca ``` que o envolva."""
+        text, _, questions = answer.partition("---PERGUNTAS---")
+        text = text.strip()
+        fenced = re.match(r"^```[a-z]*\n(.*)\n```$", text, re.DOTALL)
+        return [fenced.group(1) if fenced else text, questions.strip()]
 
     @Slot(str, str, str, result=bool)
     def copyForAI(self, kind: str, title: str, text: str) -> bool:

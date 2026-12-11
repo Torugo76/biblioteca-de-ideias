@@ -13,6 +13,11 @@ ColumnLayout {
     onTextChanged: if (area.text !== text) area.text = text
     property alias placeholderText: area.placeholderText
     property string subject  // título do registro, usado na ajuda de IA
+    property string recordId  // registro cujo contexto acompanha o pedido
+    property bool canFill: false  // empresas e projetos: montar a descrição
+    property bool canPlan: false  // projetos: sugerir tarefas junto
+    property string about         // contexto extra para a IA
+    signal tasksPlanned(var titles)
     // O texto já aparece formatado; a prévia é opcional, ao lado se couber.
     readonly property bool wide: width >= 840
     default property alias extraControls: extras.data
@@ -56,19 +61,38 @@ ColumnLayout {
         Tool { text: "Checklist"; hint: "Ctrl+Shift+L"; onClicked: editor.prefixLine("- [ ] ") }
         Tool { text: "Negrito"; hint: "Ctrl+B"; onClicked: editor.bold() }
         Tool {
-            text: "Ajuda de IA"
-            hint: "Copia o texto com um pedido, para você colar"
+            text: "Ajuda de IA ▾"
+            hint: "Pede ajuda ao Claude sobre este texto"
             onClicked: aiMenu.open()
             Controls.Menu {
                 id: aiMenu
+                Controls.MenuItem {
+                    visible: editor.canFill
+                    enabled: visible  // escondido não pode ser escolhido pelo teclado
+                    height: visible ? implicitHeight : 0
+                    text: "Preencher descrição"
+                    onTriggered: aiDialog.start("preencher", text)
+                }
+                Controls.MenuItem {
+                    visible: editor.canFill
+                    enabled: visible
+                    height: visible ? implicitHeight : 0
+                    text: editor.canPlan ? "Completar tudo, com tarefas" : "Completar tudo"
+                    onTriggered: aiDialog.start("completo", "Completar tudo")
+                }
                 Repeater {
                     model: backend.aiPrompts
                     delegate: Controls.MenuItem {
                         required property var modelData
                         text: modelData.titulo
-                        onTriggered: copied.visible =
-                            backend.copyForAI(modelData.chave, editor.subject, area.text)
+                        onTriggered: aiDialog.start(modelData.chave, modelData.titulo)
                     }
+                }
+                Controls.MenuSeparator {}
+                Controls.MenuItem {
+                    text: "Copiar para outro assistente"
+                    onTriggered: copied.visible =
+                        backend.copyForAI("criticar", editor.subject, area.text)
                 }
             }
         }
@@ -77,6 +101,25 @@ ColumnLayout {
             id: previewToggle
             text: "Ver prévia"
             focusPolicy: Qt.NoFocus
+        }
+    }
+
+    // Remover e inserir, em vez de trocar o texto todo, mantém o Ctrl+Z.
+    AiDialog {
+        id: aiDialog
+        recordId: editor.recordId
+        subject: editor.subject
+        body: area.text
+        canPlan: editor.canPlan
+        about: editor.about
+        onTasksChosen: function(titles) { editor.tasksPlanned(titles) }
+        onReplaceRequested: function(text) {
+            area.remove(0, area.length)
+            area.insert(0, text + "\n")
+        }
+        onAppendRequested: function(text) {
+            var gap = area.text === "" ? "" : area.text.endsWith("\n") ? "\n" : "\n\n"
+            area.insert(area.length, gap + text + "\n")
         }
     }
 

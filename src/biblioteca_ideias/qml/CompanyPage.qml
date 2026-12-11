@@ -193,6 +193,10 @@ ColumnLayout {
                 }
             }
         }
+        Controls.Button {
+            text: "Analisar com IA"
+            onClicked: page.app.analyze(page.companyId)
+        }
         Controls.ToolButton {
             text: "Editar"
             icon.name: "document-edit"

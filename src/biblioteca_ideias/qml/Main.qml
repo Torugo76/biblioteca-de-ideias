@@ -515,7 +515,6 @@ Kirigami.ApplicationWindow {
                     Controls.MenuItem { text: "Nova empresa"; onTriggered: companyDialog.openFor(null) }
                     Controls.MenuItem {
                         text: "Novo projeto"
-                        enabled: backend.companies.length > 0
                         onTriggered: projectDialog.openFor(null, root.contextCompany())
                     }
                 }
@@ -883,6 +882,7 @@ Kirigami.ApplicationWindow {
             MarkdownEditor {
                 id: editorBody
                 subject: editorTitle.text
+                recordId: root.selectedIdea.id || ""
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 placeholderText: "Escreva em Markdown..."
@@ -1127,6 +1127,12 @@ Kirigami.ApplicationWindow {
             }
         }
     }
+
+    function analyze(id) {
+        var project = projectById(id)
+        analysisDialog.start(project || companyById(id), project !== null)
+    }
+    AnalysisDialog { id: analysisDialog }
 
     SearchDialog {
         id: searchDialog
